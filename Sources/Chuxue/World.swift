@@ -652,7 +652,9 @@ final class World {
                 let dist = simd_length(d)
                 if dist < 120 {
                     let w = (1 - dist / 120) * (1 - dist / 120)
-                    f.v += (cv * 0.85 + simd_normalize(d + V2(0.01, 0)) * cvLen * 0.35) * w * min(dt * 7, 1) * (f.layer == 2 ? 0.6 : 1)
+                    let away: V2 = simd_normalize(d + V2(0.01, 0)) * (cvLen * 0.35)
+                    let gain: Float = w * min(dt * 7, 1) * (f.layer == 2 ? 0.6 : 1)
+                    f.v += (cv * 0.85 + away) * gain
                 }
             }
             f.v = V2(clampf(f.v.x, -700, 700), clampf(f.v.y, -500, 700))

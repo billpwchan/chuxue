@@ -9,11 +9,12 @@ permissions:
   contents: write
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - run: swift --version
       - name: Build universal DMG
         run: ./scripts/build.sh --release
       - name: Attach to the release

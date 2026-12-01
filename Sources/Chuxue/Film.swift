@@ -25,7 +25,7 @@ enum Film {
         let dockW = CGFloat(apps.count + 1) * pitch + sep + 5
         let platter = CGRect(x: (W - dockW) / 2, y: H - 8 - tile * 1.2, width: dockW, height: tile * 1.2)
 
-        var notes = CGRect(x: 64, y: 96, width: 520, height: 340)
+        let notes = CGRect(x: 64, y: 96, width: 520, height: 340)
         var term = CGRect(x: 500, y: 250, width: 500, height: 270)
         func stage() {
             world.desk.stage(screens: [screen], menuBar: menuBar, dock: platter,
