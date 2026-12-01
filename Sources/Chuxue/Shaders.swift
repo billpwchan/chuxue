@@ -470,7 +470,7 @@ struct SpOut {
 };
 SpOut festiveV(Sprite s, uint vid, constant U& u);
 float2 festiveWorld(SpOut in);
-float4 festiveF(SpOut in, constant U& u, texture2d<float> moonTex);
+float4 festiveF(SpOut in, constant U& u, texture2d<float> moonTex, texture2d<float> skyTex);
 
 vertex SpOut spriteV(uint vid [[vertex_id]], uint iid [[instance_id]],
                      device const Sprite* sp [[buffer(0)]], constant U& u [[buffer(1)]]) {
@@ -513,14 +513,14 @@ vertex SpOut spriteV(uint vid [[vertex_id]], uint iid [[instance_id]],
 }
 
 fragment float4 spriteF(SpOut in [[stage_in]], constant U& u [[buffer(1)]], device const float4* occ [[buffer(2)]],
-                        texture2d<float> moonTex [[texture(1)]]) {
+                        texture2d<float> moonTex [[texture(1)]], texture2d<float> skyTex [[texture(2)]]) {
     float k = in.b.x;
     if (u.pad == 1) {  // the sky pass: behind every window and the Dock
         int kk = int(k + 0.5);
         float2 wpos = kk >= 11 ? festiveWorld(in) : ((kk == 7 || kk == 9 || kk == 10) ? in.local : in.a.xy + in.local);
         if (occluded(wpos, occ, u.occN)) discard_fragment();
     }
-    if (int(k + 0.5) >= 11) return festiveF(in, u, moonTex);
+    if (int(k + 0.5) >= 11) return festiveF(in, u, moonTex, skyTex);
     if (int(k + 0.5) == 10) {  // night veil: the sky darkens as a show begins, deepest overhead
         float t = saturate((in.local.y - in.a.y) / max(in.c.y, 1.0));
         float a = in.a.w * mix(1.0, 0.5, t * t);
@@ -664,6 +664,7 @@ vertex FigOut figV(uint vid [[vertex_id]], uint iid [[instance_id]],
     if (hatOnly) { lo = float2(-headR * 2.0, -headR * 1.2); hi = float2(headR * 2.0, headR * 2.6); }
     else if (species == 2) { lo = float2(-40.0, -4.0); hi = float2(40.0, bodyR * 2.0 + headR * 2.2 + 30.0); }
     else if (species == 6) { lo = float2(-bodyR * 3.8, -2.0); hi = float2(bodyR * 3.8, bodyR * 4.8); }
+    else if (species == 7) { lo = float2(-bodyR * 5.0, -bodyR * 2.6); hi = float2(bodyR * 5.0, bodyR * 4.6); }
     else if (species == 5) { lo = float2(-bodyR * 1.9, -bodyR * 1.3); hi = float2(bodyR * 1.9, bodyR * 2.2); lo = min(lo, F.f[6].zw - 3.0); hi = max(hi, F.f[6].zw + 3.0); }
     else { lo = float2(-bodyR - 20.0, -6.0); hi = float2(bodyR + 20.0, bodyR * 2.0 + headR * 3.4 + 12.0); }
     float2 t = quadV[vid] * 0.5 + 0.5;

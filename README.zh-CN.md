@@ -104,6 +104,8 @@ git clone https://github.com/billpwchan/chuxue && cd chuxue
 ## 致谢
 
 - **壁纸**：演示用的是 [Rubaitul Azad](https://unsplash.com/@rubaitulazad) 发布在 [Unsplash](https://unsplash.com/photos/FFZ7-omOr18) 上的照片。
+- **月亮**：NASA Scientific Visualization Studio 的 [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720)（LRO 彩色月面图）。
+- **银河**：NASA/Goddard Space Flight Center Scientific Visualization Studio，[Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851)；Gaia DR2: ESA/Gaia/DPAC。
 - **Dock 图标**：演示里 Dock 上的应用图标取自 macOS 系统本身。
 
 ## 许可证

@@ -107,6 +107,8 @@ Click ❄︎ in the menu bar and switch off snowing, or quit.
 ## Credits
 
 - **Wallpaper.** The demo uses a photo by [Rubaitul Azad](https://unsplash.com/@rubaitulazad) on [Unsplash](https://unsplash.com/photos/FFZ7-omOr18).
+- **Moon.** NASA's Scientific Visualization Studio, [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720) (LRO colour map).
+- **Milky Way.** NASA/Goddard Space Flight Center Scientific Visualization Studio, [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851). Gaia DR2: ESA/Gaia/DPAC.
 - **Dock icons.** The apps in the demo Dock are drawn with macOS's own icons.
 
 ## License

@@ -225,9 +225,12 @@ SpOut festiveV(Sprite s, uint vid, constant U& u) {
     else if (k == 25) { lo = float2(-19.0, -82.0); hi = float2(25.0, 3.0); }
     else if (k == 26) { lo = float2(-R * 1.25, -R * 2.25); hi = float2(R * 1.25, R * 0.3); }
     else if (k == 27) { lo = float2(-R * 3.1, -R * 2.5); hi = float2(R * 3.1, R * 2.5); }
+    else if (k == 28) { lo = -s.c.xy * 0.5; hi = s.c.xy * 0.5; }
+    else if (k == 29) { lo = float2(-90.0, -214.0); hi = float2(90.0, 4.0); }
+    else if (k == 30) { lo = float2(-8.0, -1.0); hi = float2(8.0, R + 6.0); }
     else { lo = float2(-R * 1.7, -R - 13.0); hi = float2(R * 1.7, R + 4.0); }
     float2 l = mix(lo, hi, quadV[vid] * 0.5 + 0.5);
-    float ang = (k == 11 || k == 12 || k == 14 || k == 15 || k == 17 || k == 19 || k == 20 || k == 22 || k == 23 || k == 24 || k == 25 || k == 27) ? s.b.y : 0.0;
+    float ang = (k == 11 || k == 12 || k == 14 || k == 15 || k == 17 || k == 19 || k == 20 || k == 22 || k == 23 || k == 24 || k == 25 || k == 27 || k == 28 || k == 29 || k == 30) ? s.b.y : 0.0;
     o.local = l;
     o.pos = float4(toNDC(s.a.xy + festiveRot(l, ang), u), 0, 1);
     return o;
@@ -235,7 +238,7 @@ SpOut festiveV(Sprite s, uint vid, constant U& u) {
 
 float2 festiveWorld(SpOut in) {
     int k = int(in.b.x + 0.5);
-    float ang = (k == 11 || k == 12 || k == 14 || k == 15 || k == 17 || k == 19 || k == 20 || k == 22 || k == 23 || k == 24 || k == 25 || k == 27) ? in.b.y : 0.0;
+    float ang = (k == 11 || k == 12 || k == 14 || k == 15 || k == 17 || k == 19 || k == 20 || k == 22 || k == 23 || k == 24 || k == 25 || k == 27 || k == 28 || k == 29 || k == 30) ? in.b.y : 0.0;
     return in.a.xy + festiveRot(in.local, ang);
 }
 
@@ -379,7 +382,7 @@ float4 scrollF(SpOut in, float aa) {
     return acc * in.a.w;
 }
 
-float4 festiveF(SpOut in, constant U& u, texture2d<float> moonTex) {
+float4 festiveF(SpOut in, constant U& u, texture2d<float> moonTex, texture2d<float> skyTex) {
     float aa = 0.8 / u.scale;
     int k = int(in.b.x + 0.5);
     if (k == 15) return scrollF(in, aa);
@@ -395,6 +398,9 @@ float4 festiveF(SpOut in, constant U& u, texture2d<float> moonTex) {
     if (k == 25) return rakeF(in, aa);
     if (k == 26) return pumpkinF(in, aa);
     if (k == 27) return batF(in, aa);
+    if (k == 28) return milkyWayF(in, aa, skyTex);
+    if (k == 29) return sasaF(in, aa);
+    if (k == 30) return tanzakuF(in, aa);
     if (k == 11) return lanternF(in, aa, u.time);
     if (k == 12) return skyLanternF(in, aa);
     if (k == 13) return crackerF(in, aa);

@@ -3,7 +3,7 @@ import Foundation
 /// Who lives on the Dock. Every species walks, hops, gets picked up and flung the same way;
 /// they differ in how they look and in what they do when left alone.
 enum Species: Int {
-    case snowman = 0, yukata = 1, lion = 2, rabbit = 3, mejiro = 4, frog = 5, squirrel = 6
+    case snowman = 0, yukata = 1, lion = 2, rabbit = 3, mejiro = 4, frog = 5, squirrel = 6, magpie = 7
 }
 
 extension SceneID {
@@ -16,6 +16,7 @@ extension SceneID {
         case .sakura: return .mejiro
         case .rain: return .frog
         case .autumn: return .squirrel
+        case .qixi: return .magpie
         default: return nil
         }
     }
@@ -922,6 +923,114 @@ float4 drawSquirrel(Figure F, float2 p, float aa, float time) {
     return acc;
 }
 
+// A magpie: glossy black with a white belly and white shoulders, the wings and the long
+// graduated tail shot with blue and green; in flight the primaries flash white.
+float4 drawMagpie(Figure F, float2 p, float aa, float time) {
+    float headDx = F.f[1].w;
+    float headDy = F.f[2].x, flap = F.f[2].y, fly = saturate(F.f[2].z), blink = F.f[2].w;
+    float peck = F.f[3].z, side = F.f[3].w;
+    float tailWag = F.f[5].y, squint = F.f[5].z, wake = F.f[5].w;
+    float bodyR = F.f[6].x, hr = F.f[6].y, beak = F.f[6].w;
+    p.x *= side >= 0.0 ? 1.0 : -1.0;
+    float4 acc = float4(0);
+    float3 ink = float3(0.07, 0.07, 0.09);
+    float3 blue = float3(0.16, 0.34, 0.56), green = float3(0.16, 0.4, 0.34), violet = float3(0.32, 0.2, 0.46);
+    float3 white = float3(0.97, 0.97, 0.96);
+    float tilt = mix(0.34, 0.04, fly) - peck * 0.45;
+    float2 bc = float2(-0.4, mix(4.4, 0.4, fly) + bodyR * 0.8);
+    float2 q = rot2(p - bc, -tilt);
+    float hb;
+    // Legs
+    if (fly < 0.5) {
+        for (int i = 0; i < 2; i++) {
+            float2 hip = bc + float2(0.6 - i * 1.5, -bodyR * 0.55);
+            float2 foot = float2(hip.x + 0.4, 0.35);
+            float leg = min(sdSeg(p, hip, foot, hb) - 0.42, sdSeg(p, foot - float2(1.2, 0), foot + float2(1.5, 0), hb) - 0.3);
+            over(acc, ink * (i == 0 ? 1.6 : 1.2), cover(leg, aa));
+        }
+    }
+    float2 sh = float2(bodyR * 0.2, bodyR * 0.32);
+    float w = 1.15 * sin(flap) + 0.15;
+    // Far wing in flight
+    if (fly > 0.5) {
+        float wf = w * 0.85 + 0.12;
+        float2 d = float2(-cos(wf), sin(wf));
+        float along = dot(q - sh, d), across = dot(q - sh, float2(-d.y, d.x));
+        float L = bodyR * 2.2;
+        float wing = (length(float2((along - L * 0.5) / (L * 0.5), across / (bodyR * 0.42 * (1.1 - along / L * 0.5)))) - 1.0) * bodyR * 0.36;
+        float t = along / L;
+        float3 wc = mix(ink + blue * 0.2, white * 0.72, smoothstep(0.52, 0.64, t) * (1.0 - smoothstep(0.84, 0.93, t)) * smoothstep(-0.7, 0.1, across / bodyR));
+        over(acc, wc, cover(wing, aa));
+    }
+    // The long tail, widest two-thirds of the way out
+    {
+        float2 t0 = float2(-bodyR * 0.85, -bodyR * 0.05);
+        // Held clear of the perch when standing
+        float2 t1 = float2(-bodyR * 3.4, mix(bodyR * 0.2, -bodyR * 0.05, fly) + tailWag * 3.5);
+        float tail = sdSeg(q, t0, t1, hb) - bodyR * (0.19 + 0.16 * sin(min(hb * 1.25, 1.0) * 3.14159 * 0.85));
+        float2 td = normalize(t1 - t0);
+        float across = dot(q - t0, float2(-td.y, td.x)) / (bodyR * 0.3);
+        float3 sheen = mix(green, mix(blue, violet, 0.4), hb);
+        float3 tc = mix(ink, sheen, 0.18 + 0.3 * saturate(across + 0.4));
+        tc = mix(tc, sheen * 1.6 + 0.05, smoothstep(0.35, 0.0, abs(across - 0.45)) * 0.35);
+        over(acc, tc, cover(tail, aa));
+    }
+    // Body
+    float2 bq = q / float2(bodyR * 1.2, bodyR * 0.82);
+    float body = (length(bq) - 1.0) * bodyR * 0.82;
+    if (body < aa * 2.0) {
+        float bel = smoothstep(0.2, -0.2, bq.y) * smoothstep(-0.9, -0.55, bq.x) * smoothstep(0.62, 0.3, bq.x);
+        float3 col = mix(ink, white, bel);
+        col = clayLit(col, clamp(bq * float2(0.8, 1.0), -0.95, 0.95));
+        over(acc, col, cover(body, aa));
+    }
+    // Near wing: folded with the white shoulder patch, or beating with white primaries
+    if (fly < 0.5) {
+        float2 wq = rot2(q - float2(-bodyR * 0.35, bodyR * 0.16), 0.16) / float2(bodyR * 1.0, bodyR * 0.48);
+        float wing = (length(wq) - 1.0) * bodyR * 0.48;
+        float3 wc = mix(ink, blue * 0.85, 0.4 + 0.4 * saturate(-wq.x));
+        float scap = smoothstep(0.05, 0.2, wq.y) * smoothstep(-0.3, -0.05, wq.x) * smoothstep(0.85, 0.6, wq.x);
+        wc = mix(wc, white, scap);
+        wc *= 0.9 + 0.14 * saturate(wq.y + 0.4);
+        over(acc, wc, cover(wing, aa));
+    } else {
+        float2 d = float2(-cos(w), sin(w));
+        float along = dot(q - sh, d), across = dot(q - sh, float2(-d.y, d.x));
+        float L = bodyR * 2.35;
+        float wing = (length(float2((along - L * 0.5) / (L * 0.5), across / (bodyR * 0.44 * (1.1 - along / L * 0.5)))) - 1.0) * bodyR * 0.38;
+        float t = along / L;
+        float3 wc = mix(ink + blue * 0.22, white, smoothstep(0.52, 0.64, t) * (1.0 - smoothstep(0.84, 0.93, t)) * smoothstep(-0.7, 0.1, across / bodyR));
+        wc *= 0.85 + 0.25 * saturate(across / (bodyR * 0.4) + 0.5);
+        over(acc, wc, cover(wing, aa));
+    }
+    // Head and neck
+    float2 hc = bc + rot2(float2(bodyR * 1.05, bodyR * 0.62), tilt * 0.6) + float2(headDx, headDy) + float2(1.8, -2.6) * peck;
+    float hd = sminK(length(p - hc) - hr, sdSeg(p, hc, bc + float2(bodyR * 0.6, bodyR * 0.2), hb) - hr * 0.7, hr * 0.4);
+    if (hd < aa * 2.0) {
+        float3 col = clayLit(ink, clamp((p - hc) / hr, -0.95, 0.95));
+        col += blue * 0.12 * saturate(1.0 - length(p - hc - float2(-hr * 0.3, hr * 0.4)) / hr);
+        over(acc, col, cover(hd, aa));
+    }
+    // Stout black bill
+    {
+        float2 b0 = hc + float2(hr * 0.8, -hr * 0.08);
+        float up = sdSeg(p, b0, b0 + float2(hr * 0.85, -hr * 0.12), hb) - mix(hr * 0.24, 0.12, hb);
+        float lo = sdSeg(p, b0 - float2(0, hr * 0.12), b0 + float2(hr * 0.7, -hr * 0.3 - beak * hr * 0.45), hb) - mix(hr * 0.17, 0.1, hb);
+        over(acc, float3(0.1, 0.1, 0.12), cover(min(up, lo), aa));
+    }
+    // Eye: dark, with a catch of light so it reads on the black head
+    float2 ec = hc + float2(hr * 0.32, hr * 0.16);
+    float close = max(max(blink, squint), 1.0 - smoothstep(0.2, 0.7, wake));
+    if (close < 0.55) {
+        over(acc, float3(0.2, 0.13, 0.1), cover(length(p - ec) - hr * 0.24, aa));
+        over(acc, float3(0.02), cover(length(p - ec) - hr * 0.15, aa));
+        over(acc, float3(1.0), cover(length(p - ec - float2(-hr * 0.08, hr * 0.09)) - hr * 0.08, aa));
+    } else {
+        over(acc, float3(0.25), cover(abs(p.y - ec.y) - 0.25, aa) * step(abs(p.x - ec.x), hr * 0.24));
+    }
+    return acc;
+}
+
 float4 drawResident(Figure F, int species, float2 p, float aa, float time) {
     float4 c = float4(0);
     if (species == 1) c = drawKid(F, p, aa, time);
@@ -930,6 +1039,7 @@ float4 drawResident(Figure F, int species, float2 p, float aa, float time) {
     else if (species == 4) c = drawMejiro(F, p, aa, time);
     else if (species == 5) c = drawFrog(F, p, aa, time);
     else if (species == 6) c = drawSquirrel(F, p, aa, time);
+    else if (species == 7) c = drawMagpie(F, p, aa, time);
     // Burst light: what faces the sky takes the colour of the shell.
     float3 L = F.f[7].rgb;
     c.rgb = c.rgb * (1.0 + L * 0.9) + L * 0.06 * c.a;

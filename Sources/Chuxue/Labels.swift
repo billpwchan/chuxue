@@ -14,6 +14,9 @@ struct LabelSpec: Hashable {
     static func calligraphy(_ text: String, size: CGFloat, vertical: Bool = false) -> LabelSpec {
         LabelSpec(text: text, fonts: ["STKaitiTC-Bold", "STKaitiSC-Bold", "STKaiti", "STSongti-TC-Bold", "STSongti-SC-Bold"], size: size, vertical: vertical)
     }
+    static func serif(_ text: String, size: CGFloat) -> LabelSpec {
+        LabelSpec(text: text, fonts: ["Baskerville-Italic", "Georgia-Italic", "Times-Italic"], size: size)
+    }
     static func rounded(_ text: String, size: CGFloat) -> LabelSpec {
         LabelSpec(text: text, fonts: ["HiraMaruProN-W6", "HiraMaruProN-W4"], size: size)
     }

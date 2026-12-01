@@ -21,13 +21,14 @@ final class Renderer {
     let labelPSO: MTLRenderPipelineState
     let labels: LabelAtlas
     let moonTex: MTLTexture?
+    let skyTex: MTLTexture?
 
     init?() {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
         self.device = device
         self.queue = queue
         do {
-            let lib = try device.makeLibrary(source: shaderSource + fireworksShaderSource + residentShaderSource + moonShaderSource + sakuraShaderSource + rainShaderSource + autumnShaderSource + festiveShaderSource + labelShaderSource, options: nil)
+            let lib = try device.makeLibrary(source: shaderSource + fireworksShaderSource + residentShaderSource + moonShaderSource + sakuraShaderSource + rainShaderSource + autumnShaderSource + qixiShaderSource + festiveShaderSource + labelShaderSource, options: nil)
             func pso(_ v: String, _ f: String) throws -> MTLRenderPipelineState {
                 let d = MTLRenderPipelineDescriptor()
                 d.vertexFunction = lib.makeFunction(name: v)
@@ -52,6 +53,7 @@ final class Renderer {
             guard let atlas = LabelAtlas(device: device) else { return nil }
             labels = atlas
             moonTex = Renderer.loadTexture(device, "moon", "jpg")
+            skyTex = Renderer.loadTexture(device, "milkyway", "jpg")
         } catch {
             NSLog("初雪 shader error: \(error)")
             return nil
@@ -79,6 +81,7 @@ final class Renderer {
         enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
         enc.setFragmentBuffer(occ, offset: 0, index: 2)
         if let moonTex { enc.setFragmentTexture(moonTex, index: 1) }
+        if let skyTex { enc.setFragmentTexture(skyTex, index: 2) }
 
         let flakes = arena.put("flakes", world.gFlakes)
         func drawFlakes(_ r: Range<Int>) {

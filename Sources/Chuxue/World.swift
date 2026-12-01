@@ -7,7 +7,7 @@ struct SpriteGPU { var a: V4; var b: V4; var c: V4 }
 struct PileGPU { var p0: V4; var p1: V4; var p2: V4 }
 struct FigureGPU { var f0: V4; var f1: V4; var f2: V4; var f3: V4; var f4: V4; var f5: V4; var f6: V4; var f7: V4 = .zero }
 
-enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7, smoke = 8, beam = 9, veil = 10, lantern = 11, skyLantern = 12, cracker = 13, qing = 14, scroll = 15, moon = 16, rabbitLantern = 17, mortar = 18, mooncake = 19, sprig = 20, drop = 21, teru = 22, umbrella = 23, acorn = 24, rake = 25, pumpkin = 26, bat = 27 }
+enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7, smoke = 8, beam = 9, veil = 10, lantern = 11, skyLantern = 12, cracker = 13, qing = 14, scroll = 15, moon = 16, rabbitLantern = 17, mortar = 18, mooncake = 19, sprig = 20, drop = 21, teru = 22, umbrella = 23, acorn = 24, rake = 25, pumpkin = 26, bat = 27, milkyway = 28, sasa = 29, tanzaku = 30 }
 
 @inline(__always) func sprite(_ k: SK, _ p: V2, r: Float, a: Float, rot: Float = 0, seed: Float = 0,
                               w: Float = 0, c: V4 = V4(1, 1, 1, 0)) -> SpriteGPU {
@@ -259,6 +259,7 @@ final class World {
     lazy var sakura = Sakura(world: self)
     lazy var rain = Rain(world: self)
     lazy var autumn = Autumn(world: self)
+    lazy var qixi = Qixi(world: self)
     var sound: Sfx?
     private(set) var scene: SceneID = Settings.shared.targetScene
     private var switching = false
@@ -341,6 +342,8 @@ final class World {
         autumn.active = scene == .autumn && settings.snowing
         autumn.halloween = SceneID.isHalloween(Date()) || ProcessInfo.processInfo.environment["CHUXUE_HALLOWEEN"] != nil
         autumn.update(dt, pointer: cursor, held: playMode && scene == .autumn)
+        qixi.active = scene == .qixi && settings.snowing
+        qixi.update(dt, pointer: cursor, held: playMode && scene == .qixi)
         fireworks.update(dt)
         buildFrame()
     }
@@ -371,6 +374,8 @@ final class World {
             rain.fireflies(at: p)
         } else if scene == .autumn {
             autumn.dropAcorns(at: p)
+        } else if scene == .qixi {
+            qixi.hangWish()
         } else {
             cast.userThrow(at: p)
         }
@@ -389,6 +394,7 @@ final class World {
         sakura.reset()
         rain.reset()
         autumn.reset()
+        qixi.reset()
         gLabelsPending.removeAll()
         cast.reset()
     }
@@ -404,7 +410,7 @@ final class World {
         if flags == .option {
             if optionSince < 0 { optionSince = now }
         } else { optionSince = -1 }
-        let canPlay = scene.hasSnowmen ? settings.snowmen : [.fireworks, .lunarNewYear, .midAutumn, .sakura, .rain, .autumn].contains(scene)
+        let canPlay = scene.hasSnowmen ? settings.snowmen : [.fireworks, .lunarNewYear, .midAutumn, .sakura, .rain, .autumn, .qixi].contains(scene)
         playMode = optionSince >= 0 && now - optionSince > 0.12 && canPlay && fade > 0.5
     }
 
@@ -878,6 +884,7 @@ final class World {
         sakura.emit(glass: &gGlass, fade: fade)
         rain.emit(sky: &gSky, front: &gFront, glass: &gGlass, fade: fade)
         autumn.emit(sky: &gSky, front: &gFront, glass: &gGlass, fade: fade)
+        qixi.emit(sky: &gSky, front: &gFront, figures: &gFigures, labels: &gLabels, fade: fade)
         if settings.lights && scene.hasLights, let d = dockSurf { emitLights(d) }
         cast.emit(back: &gBack, figures: &gFigures, front: &gFront, glass: &gGlass)
         let now = time.f

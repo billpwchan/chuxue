@@ -191,6 +191,22 @@ enum Film {
                 option = false
                 move(to: { V2(1180, 380) }, 0.8, arc: 10)
                 hold(5, stills: [0.6: "pop_a", 4.5: "pop_b"])
+            } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .qixi {
+                // Night falls on the Milky Way; a wish hung on the bamboo; the magpies called up to make the bridge.
+                hold(9, stills: [3: "qx_a", 8.5: "qx_b"])
+                let st = world.stage
+                let bx = (st?.x1 ?? 1100) - 34, by = (st?.y ?? 720) - 110
+                move(to: { V2(bx - 6, by) }, 1.0, arc: 20)
+                option = true
+                hold(0.2)
+                world.userClick(at: V2(bx - 6, by))
+                option = false
+                hold(2.5, stills: [0.3: "wish_a", 2.2: "wish_b"])
+                move(to: { V2(640, 420) }, 0.9, arc: 20)
+                option = true
+                hold(14, stills: [1.2: "br_a", 2.5: "br_b", 4: "br_c", 6: "br_d", 8: "br_e", 10: "br_f", 13: "br_g"])
+                option = false
+                hold(4, stills: [1.5: "br_h", 3.8: "br_i"])
             } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .autumn {
                 // Leaves; acorns dropped for the squirrels; the rake gathers a heap; somebody dives in.
                 hold(4, stills: [1.5: "au_a", 3.8: "au_b"])

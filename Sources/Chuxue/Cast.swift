@@ -270,7 +270,7 @@ final class Cast {
     var maxPop: Int {
         guard let s = world.stage else { return 0 }
         let n = Int(clampf(Float(s.n) / 280, 2, 6))
-        switch world.scene.species { case .lion: return min(n, 2); case .rabbit, .frog, .squirrel: return min(n, 3); case .mejiro: return min(n + 1, 5); default: return n }
+        switch world.scene.species { case .lion: return min(n, 2); case .rabbit, .frog, .squirrel: return min(n, 3); case .mejiro: return min(n + 1, 5); case .magpie: return min(n, 3); default: return n }
     }
 
     // MARK: Update
@@ -346,6 +346,7 @@ final class Cast {
         if species == .lion { br = 6.6; hr = rng.r(12.2, 13.2) }
         if species == .rabbit { br = rng.r(6.8, 7.6); hr = br * rng.r(0.9, 0.98) }
         if species == .mejiro { br = rng.r(5.0, 5.5); hr = br * rng.r(0.7, 0.76) }
+        if species == .magpie { br = rng.r(6.2, 6.8); hr = br * rng.r(0.6, 0.64) }
         if species == .frog { br = rng.r(7.4, 8.4); hr = br }
         if species == .squirrel { br = rng.r(5.6, 6.2); hr = br * rng.r(0.6, 0.64) }
         let m = Snowman(id: nextId, x: px, surf: s, bodyR: br, headR: hr, hat: species == .snowman ? hat : rng.i(5), scarf: scarf)
@@ -373,8 +374,8 @@ final class Cast {
         nextId += 1
         m.act = .rise; m.t = 0; m.scale = 0.05; m.wake = 0
         men.append(m)
-        if species == .mejiro {
-            // White-eyes fly in from off the screen.
+        if species == .mejiro || species == .magpie {
+            // Birds fly in from off the screen.
             m.hat = rng.i(2)
             m.scale = 1; m.wake = 1; m.alpha = 1
             let fromLeft = rng.chance(0.5)
@@ -393,7 +394,7 @@ final class Cast {
         if world.scene.species == .yukata { directKids(dt); return }
         if world.scene.species == .lion { directLions(dt); return }
         if world.scene.species == .rabbit { directRabbits(dt); return }
-        if world.scene.species == .mejiro { directBirds(dt); return }
+        if world.scene.species == .mejiro || world.scene.species == .magpie { directBirds(dt); return }
         if world.scene.species == .frog { directFrogs(dt); return }
         if world.scene.species == .squirrel { directSquirrels(dt); return }
         let idle = men.filter { !$0.busy && $0.standing }
@@ -503,7 +504,7 @@ final class Cast {
         if m.species == .yukata { kidOverlay(m, dt) }
         if m.species == .lion { lionOverlay(m, dt) }
         if m.species == .rabbit { rabbitOverlay(m, dt) }
-        if m.species == .mejiro { birdOverlay(m, dt) }
+        if m.species == .mejiro || m.species == .magpie { birdOverlay(m, dt) }
         if m.species == .frog { frogOverlay(m, dt) }
         if m.species == .squirrel { squirrelOverlay(m, dt) }
 
@@ -638,6 +639,7 @@ final class Cast {
             if m.species == .lion { m.hopH = rng.r(1.5, 3.0); m.hopDur = 0.2; m.hopTo = m.x + clampf(dx, -8, 8) }
             if m.species == .rabbit { m.hopH = rng.r(6, 9) * (abs(dx) < 6 ? 0.5 : 1); m.hopDur = 0.34; m.hopTo = m.x + clampf(dx, -hopLen * 1.4, hopLen * 1.4) }
             if m.species == .mejiro { m.hopH = rng.r(1.8, 2.8); m.hopDur = 0.13; m.hopTo = m.x + clampf(dx, -8, 8) }
+            if m.species == .magpie { m.hopH = rng.r(2.6, 4.2); m.hopDur = 0.17; m.hopTo = m.x + clampf(dx, -13, 13) }
             if m.species == .frog { m.hopH = rng.r(10, 16) * (abs(dx) < 10 ? 0.5 : 1); m.hopDur = 0.38; m.hopTo = m.x + clampf(dx, -34, 34) }
             if m.species == .squirrel { m.hopH = rng.r(3.5, 6) * (abs(dx) < 6 ? 0.5 : 1); m.hopDur = 0.21; m.hopTo = m.x + clampf(dx, -24, 24) }
         }
@@ -1288,14 +1290,14 @@ final class Cast {
                     f7: lit(m)))
                 continue
             }
-            if m.species == .mejiro {
-                let flying: Float = (m.act == .fly || m.act == .carried || m.act == .air) ? 1 : 0
+            if m.species == .mejiro || m.species == .magpie {
+                let flying: Float = (m.act == .fly || m.act == .carried || m.act == .air || (m.act == .perch && m.species == .magpie)) ? 1 : 0
                 figures.append(FigureGPU(
                     f0: V4(m.x, m.y, m.S, m.alpha * fade),
                     f1: V4(m.facing.x, m.squash.x, m.lean.x, m.headDx.x),
                     f2: V4(m.headDy.x, m.flap, flying, m.blink),
                     f3: V4(m.look.x, m.look.y, m.peck, m.side),
-                    f4: V4(Float(m.hat), 4, 0, 0),
+                    f4: V4(Float(m.hat), Float(m.species.rawValue), 0, 0),
                     f5: V4(m.seed, m.tail, m.squint, m.wake),
                     f6: V4(m.bodyR, m.headR, 0, m.beak),
                     f7: lit(m)))
@@ -1889,7 +1891,7 @@ extension Cast {
             var px = s.x0 + rng.r(24, Float(s.n) - 24)
             if let x, s === world.stage, rng.chance(0.6) { px = clampf(x + rng.r(-160, 160), s.x0 + 24, s.x1 - 24) }
             guard let i = s.cell(px), s.vis[i] != 0 else { continue }
-            if men.contains(where: { $0 !== m && $0.species == .mejiro && simd_distance($0.act == .fly ? $0.flyTo : V2($0.x, $0.y), V2(px, s.topAt(px))) < 26 }) { continue }
+            if men.contains(where: { $0 !== m && $0.species == m.species && simd_distance($0.act == .fly ? $0.flyTo : V2($0.x, $0.y), V2(px, s.topAt(px))) < 26 }) { continue }
             return (V2(px, s.topAt(px) + 1.4), s)
         }
         return nil
@@ -1912,15 +1914,21 @@ extension Cast {
     }
 
     func startleBirds(at p: V2) {
-        for m in men where m.species == .mejiro && (m.standing || m.act == .perch) && simd_distance(m.bodyCenter, p) < 220 {
+        for m in men where (m.species == .mejiro || m.species == .magpie) && (m.standing || m.act == .perch) && simd_distance(m.bodyCenter, p) < 220 {
             birdTakeOff(m)
         }
     }
 
     fileprivate func directBirds(_ dt: Float) {
-        let birds = men.filter { $0.species == .mejiro }
+        let birds = men.filter { $0.species == world.scene.species }
+        // 七夕: the bridge is called; every magpie on the Dock flies up to take a place in it.
+        if world.qixi.bridgeOn {
+            for m in birds where (m.standing || (m.act == .fly && !m.perching)) && m.wake > 0.5 {
+                if world.qixi.claim(m.id, near: V2(m.x, m.y)) != nil, let pp = perchTarget(m) { birdFlyTo(m, pp, surf: nil, perch: true) }
+            }
+        }
         // A sprig in hand: the nearest bird comes to perch on it.
-        if let pp = world.sakura.perch, !birds.contains(where: { $0.act == .perch || ($0.act == .fly && $0.perching) }) {
+        if world.scene.species == .mejiro, let pp = world.sakura.perch, !birds.contains(where: { $0.act == .perch || ($0.act == .fly && $0.perching) }) {
             if let m = birds.filter({ $0.standing && $0.wake > 0.5 }).min(by: { simd_distance(V2($0.x, $0.y), pp) < simd_distance(V2($1.x, $1.y), pp) }) {
                 birdFlyTo(m, pp, surf: nil, perch: true)
             }
@@ -1932,11 +1940,16 @@ extension Cast {
         }
     }
 
+    /// Somewhere to perch in mid-air: the sprig in hand, or a place in the magpie bridge.
+    fileprivate func perchTarget(_ m: Snowman) -> V2? {
+        m.species == .magpie ? world.qixi.slot(of: m.id) : world.sakura.perch
+    }
+
     fileprivate func birdFly(_ m: Snowman, _ dt: Float) {
         m.flyT += dt
         var to = m.flyTo
         if m.perching {
-            guard let pp = world.sakura.perch else { m.perching = false; birdTakeOff(m); return }
+            guard let pp = perchTarget(m) else { m.perching = false; birdTakeOff(m); return }
             to = pp; m.flyTo = pp
         } else if let s = m.flySurf {
             if s.alive, let i = s.cell(to.x), s.vis[i] != 0 { to.y = s.topAt(to.x) + 1.4; m.flyTo = to }
@@ -1950,6 +1963,7 @@ extension Cast {
         if abs(dx) > 0.15 { m.side = dx > 0 ? 1 : -1 }
         m.x = pos.x; m.y = pos.y
         m.flap += dt * (u > 0.86 ? 26 : 42)
+        if m.species == .magpie { m.lean.target = m.perching ? world.qixi.angle(of: m.id) * smoothf(clampf((u - 0.72) / 0.28, 0, 1)) : 0 }
         m.tail += (0.3 - m.tail) * min(dt * 6, 1)
         guard u >= 1 else { return }
         m.flap = 0
@@ -1963,8 +1977,15 @@ extension Cast {
     }
 
     fileprivate func birdPerch(_ m: Snowman, _ dt: Float) {
-        guard let pp = world.sakura.perch else { birdTakeOff(m, near: m.x); return }
+        guard let pp = perchTarget(m) else { birdTakeOff(m, near: m.x); return }
         m.x = pp.x; m.y = pp.y
+        if m.species == .magpie {
+            // Wings held out, gliding in its place in the bridge
+            m.side = world.qixi.side(of: m.id)
+            m.lean.target = world.qixi.angle(of: m.id)
+            m.flap = 0.55 + 0.22 * sin(clock * 2.2 + m.seed)
+            return
+        }
         if simd_length(world.cursorV) > 1100 && m.t > 0.6 { birdTakeOff(m, near: m.x); return }
         m.lean.target = clampf(-world.cursorV.x * 0.0005, -0.35, 0.35)
         m.side = 1
@@ -1973,7 +1994,7 @@ extension Cast {
 
     fileprivate func birdOverlay(_ m: Snowman, _ dt: Float) {
         m.homeTimer = 0
-        if m.act != .fly && m.act != .carried && m.act != .air { m.flap = 0 }
+        if m.act != .fly && m.act != .carried && m.act != .air && !(m.act == .perch && m.species == .magpie) { m.flap = 0 }
         if m.act == .carried { m.flap += dt * 46 }
         // Thrown or dropped, or swept at: it flies.
         if m.act == .air || m.act == .wave || m.act == .dizzy || m.act == .offstage { birdTakeOff(m, near: m.x); return }
@@ -2001,6 +2022,10 @@ extension Cast {
         if clock > m.nextSong {
             m.nextSong = clock + rng.r(9, 22)
             m.songUntil = clock + 0.9
+            if m.species == .magpie {
+                let beakTip = m.world(V2(m.side * (m.bodyR * 1.05 + m.headR * 1.6), m.bodyR * 2.2))
+                world.gLabelsPending.append((L("喳喳", "喳喳", "chak-chak"), beakTip + V2(m.side * 10, -8), world.time.f))
+            }
         }
         if clock < m.songUntil {
             let k = (m.songUntil - clock) / 0.9
