@@ -162,6 +162,40 @@ enum Film {
             clock += dur
         }
 
+        if world.scene != .snow {
+            // A scene preview: the pointer stays away, stills every two seconds.
+            let secs = Double(ProcessInfo.processInfo.environment["CHUXUE_FILM_SECONDS"] ?? "16") ?? 16
+            var stills: [Double: String] = [:]
+            var k = 2.0
+            while k < secs { stills[k] = String(format: "%@_%02d", world.scene.rawValue, Int(k)); k += 2 }
+            if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil {
+                // The hand: a sparkler held in the open sky, then a few shells of your own.
+                hold(2)
+                move(to: { V2(820, 300) }, 1.2, arc: 30)
+                option = true
+                hold(4, stills: [2: "senko_02", 3.5: "senko_035"])
+                move(to: { V2(760, 330) }, 2.0, arc: 20)
+                hold(12, stills: [1: "senko_07", 5: "senko_11", 11: "senko_17"])
+                option = false
+                hold(1.5, stills: [0.15: "senko_drop"])
+                option = true
+                hold(0.3)
+                for q in [V2(300, 200), V2(640, 160), V2(980, 220)] {
+                    move(to: { q }, 0.6, arc: 10)
+                    world.userClick(at: q)
+                    hold(0.4)
+                }
+                option = false
+                hold(5, stills: [1.5: "mine_a", 2.5: "mine_b"])
+            } else {
+                hold(secs, stills: stills)
+            }
+            sink.closeFile()
+            ffmpeg.waitUntilExit()
+            print("\(dir)/film.mp4  \(String(format: "%.1f", clock)) s")
+            exit(0)
+        }
+
         // 0 — snow on a quiet desk, then the pointer comes in over a snowman on the Dock
         hold(1.2)
         guard let first = snowman(nearX: Float(platter.minX + platter.width * 0.3)) else { fail("no snowman on the Dock") }

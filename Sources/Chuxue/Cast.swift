@@ -194,7 +194,7 @@ final class Cast {
 
     func update(_ dt: Float) {
         clock += dt
-        let on = world.settings.snowmen && world.settings.snowing && world.stage != nil
+        let on = world.settings.snowmen && world.settings.snowing && world.scene.hasSnowmen && world.stage != nil
         if on && !wasOn {
             births = [0.9, 1.6, 2.3].map { clock + $0 }
             nextFight = clock + (demo ? 5 : 14); nextBuild = clock + (demo ? 4 : 24)
@@ -1117,7 +1117,7 @@ final class Cast {
             let slide = pow(max(sp.age - 1.4, 0), 1.6) * 2.2
             glass.append(sprite(.splat, sp.p + V2(0, slide), r: sp.r * grow, a: a, rot: 0, seed: sp.seed, w: min(sp.age * 0.6, 1)))
         }
-        if world.playMode {
+        if world.playMode && world.scene.hasSnowmen {
             glass.append(sprite(.ball, world.cursor + V2(11, 13), r: 5.2, a: fade, rot: Float(world.time) * 0.5, seed: 9, w: 0.06))
         }
     }

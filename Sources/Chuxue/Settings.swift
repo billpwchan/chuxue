@@ -14,12 +14,16 @@ final class Settings: ObservableObject {
     @Published var music: Bool { didSet { d.set(music, forKey: "music") } }
     @Published var volume: Double { didSet { d.set(volume, forKey: "volume") } }
     @Published var track: Int { didSet { d.set(track, forKey: "track") } }
+    /// "auto" follows the calendar; otherwise a SceneID raw value.
+    @Published var sceneMode: String { didSet { d.set(sceneMode, forKey: "sceneMode") } }
+    @Published var sound: Bool { didSet { d.set(sound, forKey: "sound") } }
     @Published var axTrusted = false
 
     private init() {
         d.register(defaults: [
             "snowing": true, "amount": 0.45, "wind": 0.12, "windowSnow": true,
             "snowmen": true, "lights": true, "music": false, "volume": 0.55, "track": 0,
+            "sceneMode": "auto", "sound": false,
         ])
         snowing = d.bool(forKey: "snowing")
         amount = d.double(forKey: "amount")
@@ -30,6 +34,12 @@ final class Settings: ObservableObject {
         music = d.bool(forKey: "music")
         volume = d.double(forKey: "volume")
         track = d.integer(forKey: "track")
+        sceneMode = d.string(forKey: "sceneMode") ?? "auto"
+        sound = d.bool(forKey: "sound")
+    }
+
+    var targetScene: SceneID {
+        sceneMode == "auto" ? SceneID.forDate(Date()) : (SceneID(rawValue: sceneMode) ?? .snow)
     }
 
     var launchAtLogin: Bool {

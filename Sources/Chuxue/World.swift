@@ -7,7 +7,7 @@ struct SpriteGPU { var a: V4; var b: V4; var c: V4 }
 struct PileGPU { var p0: V4; var p1: V4; var p2: V4 }
 struct FigureGPU { var f0: V4; var f1: V4; var f2: V4; var f3: V4; var f4: V4; var f5: V4; var f6: V4 }
 
-enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7 }
+enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7, smoke = 8, beam = 9, veil = 10 }
 
 @inline(__always) func sprite(_ k: SK, _ p: V2, r: Float, a: Float, rot: Float = 0, seed: Float = 0,
                               w: Float = 0, c: V4 = V4(1, 1, 1, 0)) -> SpriteGPU {
@@ -245,6 +245,15 @@ final class World {
     var gFigures: [FigureGPU] = []
     var gFront: [SpriteGPU] = []
     var gGlass: [SpriteGPU] = []
+    var gSky: [SpriteGPU] = []
+    var gStars: [StarGPU] = []
+
+    lazy var fireworks = Fireworks(world: self)
+    var sound: Sfx?
+    private(set) var scene: SceneID = Settings.shared.targetScene
+    private var switching = false
+    private var sceneCheckedAt: Double = -10
+    private var lastDt: Float = 1.0 / 60
 
     init() {
         desk.refreshScreens()
@@ -278,11 +287,18 @@ final class World {
         guard rawDt > 0.004 else { return }
         lastTick = now
         let dt = Float(min(rawDt, 1.0 / 20))
+        lastDt = dt
         time += Double(dt)
 
-        let target: Float = settings.snowing ? 1 : 0
+        if time - sceneCheckedAt > 2 {
+            sceneCheckedAt = time
+            if settings.targetScene != scene { switching = true }
+        }
+        let target: Float = settings.snowing && !switching ? 1 : 0
         fade += (target - fade) * min(dt * 2.2, 1)
         if abs(fade - target) < 0.002 { fade = target }
+        if switching && fade == 0 { enter(settings.targetScene) }
+        fireworks.active = scene == .fireworks && settings.snowing
 
         readInput(now: now)
         // Track windows every frame while something may be dragging them, at 10 Hz otherwise.
@@ -296,7 +312,28 @@ final class World {
         updateClumps(dt)
         updatePuffs(dt)
         cast.update(dt)
+        fireworks.senkoTick(dt, pointer: cursor, held: playMode && scene == .fireworks)
+        fireworks.update(dt)
         buildFrame()
+    }
+
+    /// ⌥-click: in winter a snowball, at a fireworks festival a shell of your own to the pointer.
+    func userClick(at p: V2) {
+        if scene == .fireworks {
+            fireworks.launch([.kiku, .botan, .henka, .ring, .kamuro].randomElement()!, to: p, size: rng.r(0.7, 1.0))
+        } else {
+            cast.userThrow(at: p)
+        }
+    }
+
+    /// Changes scene while everything is faded out: what lay on the desk melts away with it.
+    func enter(_ next: SceneID) {
+        scene = next
+        switching = false
+        sceneCheckedAt = time
+        flakes.removeAll(); clumps.removeAll(); puffs.removeAll()
+        for s in surfaces { for i in s.h.indices { s.h[i] = 0 } }
+        fireworks.reset()
     }
 
     private func readInput(now: Double) {
@@ -310,7 +347,8 @@ final class World {
         if flags == .option {
             if optionSince < 0 { optionSince = now }
         } else { optionSince = -1 }
-        playMode = optionSince >= 0 && now - optionSince > 0.12 && settings.snowmen && fade > 0.5
+        let canPlay = scene.hasSnowmen ? settings.snowmen : scene == .fireworks
+        playMode = optionSince >= 0 && now - optionSince > 0.12 && canPlay && fade > 0.5
     }
 
     private func updateWind() {
@@ -432,6 +470,7 @@ final class World {
     }
 
     private func prefill(_ s: Surface, mean: Float) {
+        guard scene.fall == .snow else { return }
         let seed = rng.r(0, 50)
         for i in 0..<s.n {
             let x = Float(i)
@@ -619,7 +658,7 @@ final class World {
     private var targets: (Int, Int, Int) {
         let a = Float(settings.amount)
         let area = desk.screens.reduce(Float(0)) { $0 + Float($1.width * $1.height) } / (1920 * 1080)
-        let on: Float = settings.snowing ? 1 : 0
+        let on: Float = settings.snowing && scene.fall == .snow ? 1 : 0
         return (Int((260 + 1500 * a) * area * on), Int((80 + 640 * a) * area * on), Int((3 + 26 * a) * area * on))
     }
 
@@ -709,7 +748,11 @@ final class World {
         gGlass.removeAll(keepingCapacity: true)
         gFigures.removeAll(keepingCapacity: true)
 
-        if settings.lights, let d = dockSurf { emitLights(d) }
+        gSky.removeAll(keepingCapacity: true)
+        fireworks.emit(sky: &gSky, front: &gFront, fade: fade, dt: lastDt)
+        gStars = fireworks.stars
+        fireworks.emitHand(&gGlass, pointer: cursor, fade: fade)
+        if settings.lights && scene.hasLights, let d = dockSurf { emitLights(d) }
         cast.emit(back: &gBack, figures: &gFigures, front: &gFront, glass: &gGlass)
 
         for c in clumps {

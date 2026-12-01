@@ -106,7 +106,7 @@ final class Controller {
 
     func mouseDown() {
         let p = world.cursor
-        if world.playMode { world.cast.userThrow(at: p); return }
+        if world.playMode { world.userClick(at: p); return }
         _ = world.cast.grab(at: p)
     }
 

@@ -17,13 +17,14 @@ final class Renderer {
     let pilePSO: MTLRenderPipelineState
     let spritePSO: MTLRenderPipelineState
     let figurePSO: MTLRenderPipelineState
+    let starPSO: MTLRenderPipelineState
 
     init?() {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
         self.device = device
         self.queue = queue
         do {
-            let lib = try device.makeLibrary(source: shaderSource, options: nil)
+            let lib = try device.makeLibrary(source: shaderSource + fireworksShaderSource, options: nil)
             func pso(_ v: String, _ f: String) throws -> MTLRenderPipelineState {
                 let d = MTLRenderPipelineDescriptor()
                 d.vertexFunction = lib.makeFunction(name: v)
@@ -43,6 +44,7 @@ final class Renderer {
             pilePSO = try pso("pileV", "pileF")
             spritePSO = try pso("spriteV", "spriteF")
             figurePSO = try pso("figV", "figF")
+            starPSO = try pso("starV", "starF")
         } catch {
             NSLog("初雪 shader error: \(error)")
             return nil
@@ -75,6 +77,21 @@ final class Renderer {
         }
 
         drawFlakes(world.flakeRanges.far)
+
+        if !world.gSky.isEmpty {
+            var su = u
+            su.pad = 1
+            enc.setFragmentBytes(&su, length: MemoryLayout<Uniforms>.stride, index: 1)
+            drawSprites("sky", world.gSky)
+            enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+        }
+        if !world.gStars.isEmpty, let stars = arena.put("stars", world.gStars) {
+            var fw = SIMD4<Float>(Float(world.fireworks.clock), world.wind * 0.15, 0, 0)
+            enc.setRenderPipelineState(starPSO)
+            enc.setVertexBuffer(stars, offset: 0, index: 0)
+            enc.setVertexBytes(&fw, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
+            enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: world.gStars.count * 8)
+        }
 
         if !world.gPiles.isEmpty, let piles = arena.put("piles", world.gPiles), let heights = arena.put("heights", world.gHeights) {
             enc.setRenderPipelineState(pilePSO)

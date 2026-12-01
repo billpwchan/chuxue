@@ -2,6 +2,7 @@ import Foundation
 import simd
 
 typealias V2 = SIMD2<Float>
+typealias V3 = SIMD3<Float>
 typealias V4 = SIMD4<Float>
 
 struct RNG {

@@ -269,11 +269,18 @@ vertex SpOut spriteV(uint vid [[vertex_id]], uint iid [[instance_id]],
     float k = s.b.x, r = s.a.z;
     SpOut o;
     o.a = s.a; o.b = s.b; o.c = s.c;
-    if (k > 6.5) {
+    int ki = int(k + 0.5);
+    if (ki == 10) {  // a rect in world space: a.xy origin, c.xy size
+        float2 wp = s.a.xy + (quadV[vid] * 0.5 + 0.5) * s.c.xy;
+        o.local = wp;
+        o.pos = float4(toNDC(wp, u), 0, 1);
+        return o;
+    }
+    if (ki == 7 || ki == 9) {
         float2 p0 = s.a.xy, p1 = s.c.xy;
         float2 dir = normalize(p1 - p0 + float2(1e-4, 0));
         float2 nrm = float2(-dir.y, dir.x);
-        float w = s.a.z + 1.2;
+        float w = ki == 9 ? s.a.z * 7.0 + 2.0 : s.a.z + 1.2;
         float2 t = quadV[vid];
         float2 wp = (t.x < 0 ? p0 - dir * w : p1 + dir * w) + nrm * t.y * w;
         o.local = wp;
@@ -287,15 +294,26 @@ vertex SpOut spriteV(uint vid [[vertex_id]], uint iid [[instance_id]],
     else if (k < 3.5) ext = float2(r * 3.2 + 1.0);
     else if (k < 4.5) ext = float2(r, r * max(s.b.w, 0.05)) * 1.25;
     else if (k < 5.5) ext = float2(r * 1.8 + 2.0, r * 2.4 + 2.0);
-    else ext = float2(r * 1.3 + 1.0);
+    else if (k < 6.5) ext = float2(r * 1.3 + 1.0);
+    else ext = float2(r * 1.25);
     float2 off = quadV[vid] * ext;
     o.local = off;
     o.pos = float4(toNDC(s.a.xy + off, u), 0, 1);
     return o;
 }
 
-fragment float4 spriteF(SpOut in [[stage_in]], constant U& u [[buffer(1)]]) {
+fragment float4 spriteF(SpOut in [[stage_in]], constant U& u [[buffer(1)]], device const float4* occ [[buffer(2)]]) {
     float k = in.b.x;
+    if (u.pad == 1) {  // the sky pass: behind every window and the Dock
+        int kk = int(k + 0.5);
+        float2 wpos = (kk == 7 || kk == 9 || kk == 10) ? in.local : in.a.xy + in.local;
+        if (occluded(wpos, occ, u.occN)) discard_fragment();
+    }
+    if (int(k + 0.5) == 10) {  // night veil: the sky darkens as a show begins, deepest overhead
+        float t = saturate((in.local.y - in.a.y) / max(in.c.y, 1.0));
+        float a = in.a.w * mix(1.0, 0.5, t * t);
+        return float4(in.b.yzw * a, a);
+    }
     float r = in.a.z;
     float alpha = in.a.w;
     float aa = 0.8 / u.scale;
@@ -390,11 +408,29 @@ fragment float4 spriteF(SpOut in [[stage_in]], constant U& u [[buffer(1)]]) {
         float a = s * alpha;
         return float4(in.c.rgb * a, a * 0.25);
     }
+    int ki = int(k + 0.5);
+    if (ki == 8) {  // smoke: soft, lumpy, lit by whatever burst is near
+        float2 q = p / r;
+        float n = vnoise(q * 1.7 + in.b.z * 3.1 + u.time * 0.03) * 0.6 + vnoise(q * 4.1 - in.b.z) * 0.4;
+        float a = saturate(1.0 - length(q) * (0.85 + 0.5 * n)) ;
+        a = a * a * alpha;
+        return float4(in.c.rgb * a, a);
+    }
+    if (ki == 9) {  // beam: a line of light (a rising shell's trail, burst light on an edge)
+        float hb;
+        float dw = sdSeg(p, in.a.xy, in.c.xy, hb);
+        float w = in.a.z;
+        float core = exp(-(dw * dw) / (w * w) * 1.5);
+        float halo = exp(-dw / (w * 2.5)) * 0.35;
+        float3 rgb = in.b.yzw * (core + halo) * alpha;
+        return float4(rgb, max(rgb.r, max(rgb.g, rgb.b)) * 0.4);
+    }
     // wire
     float hb;
     float dw = sdSeg(p, in.a.xy, in.c.xy, hb) - in.a.z;
     float cv = cover(dw, aa);
-    return float4(float3(0.06, 0.09, 0.07) * cv, cv) * alpha;
+    float3 wc = in.b.y + in.b.z + in.b.w > 0.0 ? in.b.yzw : float3(0.06, 0.09, 0.07);
+    return float4(wc * cv, cv) * alpha;
 }
 
 // ---------------------------------------------------------------- figures
