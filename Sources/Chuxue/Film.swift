@@ -191,6 +191,22 @@ enum Film {
                 option = false
                 move(to: { V2(1180, 380) }, 0.8, arc: 10)
                 hold(5, stills: [0.6: "pop_a", 4.5: "pop_b"])
+            } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .sakura {
+                // Petals; a sprig held out for a white-eye; a handful of petals thrown.
+                hold(5, stills: [2: "sak_a", 4.5: "sak_b"])
+                move(to: { V2(560, 520) }, 1.2, arc: 20)
+                option = true
+                hold(4, stills: [1.5: "sprig_a", 3.5: "sprig_b"])
+                move(to: { V2(620, 500) }, 2.5, arc: 10)
+                hold(2, stills: [1: "sprig_c"])
+                option = false
+                hold(0.6)
+                option = true
+                hold(0.2)
+                world.userClick(at: V2(760, 430))
+                option = false
+                move(to: { V2(900, 300) }, 0.8, arc: 10)
+                hold(4, stills: [0.4: "toss_a", 1.5: "toss_b", 3.5: "toss_c"])
             } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .midAutumn {
                 // The moon up, someone pounding mochi; a mooncake dropped by a rabbit; then the lantern walked along the Dock.
                 hold(8, stills: [3: "moon_a", 7.5: "moon_b"])

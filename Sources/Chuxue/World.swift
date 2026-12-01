@@ -7,7 +7,7 @@ struct SpriteGPU { var a: V4; var b: V4; var c: V4 }
 struct PileGPU { var p0: V4; var p1: V4; var p2: V4 }
 struct FigureGPU { var f0: V4; var f1: V4; var f2: V4; var f3: V4; var f4: V4; var f5: V4; var f6: V4; var f7: V4 = .zero }
 
-enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7, smoke = 8, beam = 9, veil = 10, lantern = 11, skyLantern = 12, cracker = 13, qing = 14, scroll = 15, moon = 16, rabbitLantern = 17, mortar = 18, mooncake = 19 }
+enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7, smoke = 8, beam = 9, veil = 10, lantern = 11, skyLantern = 12, cracker = 13, qing = 14, scroll = 15, moon = 16, rabbitLantern = 17, mortar = 18, mooncake = 19, sprig = 20 }
 
 @inline(__always) func sprite(_ k: SK, _ p: V2, r: Float, a: Float, rot: Float = 0, seed: Float = 0,
                               w: Float = 0, c: V4 = V4(1, 1, 1, 0)) -> SpriteGPU {
@@ -226,6 +226,8 @@ final class World {
     private var cache: [UInt32: (rect: CGRect, h: [Float], t: Double)] = [:]
     private var flip = false
     var wind: Float = 0
+    /// A passing gust on top of the breeze (the sakura scene's 花吹雪).
+    var gust: Float = 0
     var cursor = V2(0, 0)
     var cursorV = V2(0, 0)
     var playMode = false
@@ -252,6 +254,7 @@ final class World {
     lazy var fireworks = Fireworks(world: self)
     lazy var newYear = NewYear(world: self)
     lazy var midAutumn = MidAutumn(world: self)
+    lazy var sakura = Sakura(world: self)
     var sound: Sfx?
     private(set) var scene: SceneID = Settings.shared.targetScene
     private var switching = false
@@ -327,6 +330,8 @@ final class World {
         newYear.update(dt, pointer: cursor, held: playMode && scene == .lunarNewYear)
         midAutumn.active = scene == .midAutumn && settings.snowing
         midAutumn.update(dt, pointer: cursor, held: playMode && scene == .midAutumn)
+        sakura.active = scene == .sakura && settings.snowing
+        sakura.update(dt, pointer: cursor, held: playMode && scene == .sakura)
         fireworks.update(dt)
         buildFrame()
     }
@@ -334,7 +339,7 @@ final class World {
     /// Paper, petals or leaves thrown into the air; they tumble down and heap where they land.
     func scatter(_ p: V2, v: V2, kind: UInt8, size: Float, seed: Float? = nil) {
         guard flakes.count < 9000 else { return }
-        var f = Flake(p: p, v: v, fall: rng.r(45, 75), size: size, alpha: 1, layer: 1, kind: kind,
+        var f = Flake(p: p, v: v, fall: kind == 4 ? rng.r(24, 40) : (kind == 5 ? rng.r(30, 52) : rng.r(45, 75)), size: size, alpha: 1, layer: 1, kind: kind,
                       phase: rng.r(0, 6.28), sway: rng.r(8, 18), swayF: rng.r(0.6, 1.3), rot: rng.r(0, 6.28), spin: rng.r(-9, 9), seed: seed ?? rng.f())
         f.v = v
         flakes.append(f)
@@ -350,6 +355,8 @@ final class World {
             newYear.firecrackers(at: p)
         } else if scene == .midAutumn {
             midAutumn.dropCake(at: p)
+        } else if scene == .sakura {
+            sakura.toss(at: p)
         } else {
             cast.userThrow(at: p)
         }
@@ -365,6 +372,7 @@ final class World {
         fireworks.reset()
         newYear.reset()
         midAutumn.reset()
+        sakura.reset()
         cast.reset()
     }
 
@@ -379,7 +387,7 @@ final class World {
         if flags == .option {
             if optionSince < 0 { optionSince = now }
         } else { optionSince = -1 }
-        let canPlay = scene.hasSnowmen ? settings.snowmen : [.fireworks, .lunarNewYear, .midAutumn].contains(scene)
+        let canPlay = scene.hasSnowmen ? settings.snowmen : [.fireworks, .lunarNewYear, .midAutumn, .sakura].contains(scene)
         playMode = optionSince >= 0 && now - optionSince > 0.12 && canPlay && fade > 0.5
     }
 
@@ -387,7 +395,7 @@ final class World {
         let t = Float(time)
         let base = Float(settings.wind) * 60
         let gust = noise1(t * 0.09) * 12 + noise1(t * 0.31 + 7) * 5
-        wind = base + gust * (0.45 + abs(Float(settings.wind)))
+        wind = base + gust * (0.45 + abs(Float(settings.wind))) + self.gust
     }
 
     // MARK: Surfaces
@@ -503,7 +511,7 @@ final class World {
 
     private func prefill(_ s: Surface, mean m0: Float) {
         guard scene.fall.piles else { return }
-        let mean = scene.fall == .snow ? m0 : m0 * 0.35
+        let mean = scene.fall == .snow ? m0 : m0 * 0.55
         let seed = rng.r(0, 50)
         for i in 0..<s.n {
             let x = Float(i)
@@ -597,6 +605,16 @@ final class World {
     // MARK: Particles
 
     func spawnClump(_ p: V2, v: V2, r: Float) {
+        // Heaps of paper, petals or leaves come apart as loose pieces, not clumps of snow.
+        let mat = scene.pileMaterial
+        if mat > 0 {
+            let kind: UInt8 = mat == 1 ? 3 : (mat == 2 ? 4 : 5)
+            for _ in 0..<max(1, Int(r * 1.3)) {
+                scatter(p + V2(rng.r(-r, r), rng.r(-r, r)), v: v + V2(rng.r(-20, 20), rng.r(-30, 10)), kind: kind,
+                        size: kind == 5 ? rng.r(7, 11) : rng.r(4.5, 7))
+            }
+            return
+        }
         if clumps.count > 1100 { spawnPuff(p, v: v * 0.3, r: r * 1.5, life: 0.6); return }
         clumps.append(Clump(p: p, v: v, r: r, rot: rng.r(0, 6.28), vr: rng.r(-6, 6), seed: rng.r(0, 100)))
     }
@@ -817,6 +835,7 @@ final class World {
         fireworks.emitHand(&gGlass, pointer: cursor, fade: fade)
         newYear.emit(sky: &gSky, front: &gFront, glass: &gGlass, pointer: cursor, fade: fade)
         midAutumn.emit(sky: &gSky, front: &gFront, glass: &gGlass, fade: fade)
+        sakura.emit(glass: &gGlass, fade: fade)
         if settings.lights && scene.hasLights, let d = dockSurf { emitLights(d) }
         cast.emit(back: &gBack, figures: &gFigures, front: &gFront, glass: &gGlass)
 

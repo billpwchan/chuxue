@@ -244,6 +244,34 @@ float baseAt(float x, float n, float r) {
     return r - sqrt(max(r * r - k * k, 0.0));
 }
 
+// Fallen cherry petals: overlapping notched ovals at random turns; the topmost one shows.
+float3 petalHeap(float2 wp, float seed) {
+    float2 cs = float2(4.0, 2.8);
+    float2 base = floor(wp / cs);
+    float best = -1.0;
+    float3 col = float3(0.86, 0.6, 0.68);
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            float2 c = base + float2(i, j);
+            float h = hash21(c + seed * 13.0), h2 = hash21(c * 1.7 + 4.1), h3 = hash21(c * 2.3 + 9.7);
+            float2 ctr = (c + 0.5 + (float2(h, h2) - 0.5) * 0.9) * cs;
+            float2 q = rot2(wp - ctr, h3 * 6.2831853);
+            float d = (length(q / float2(2.7, 1.75)) - 1.0) * 1.75;
+            d = max(d, -(length(q - float2(2.85, 0.0)) - 0.6));
+            float layer = fract(h3 * 7.1 + h * 3.3);
+            if (d < 0.0 && layer > best) {
+                best = layer;
+                float t = saturate(q.x / 2.7 * 0.5 + 0.5);
+                float3 pc = mix(float3(0.94, 0.6, 0.72), float3(1.0, 0.92, 0.94), t);
+                pc = mix(pc, float3(1.0, 0.97, 0.98), h2 * 0.35);
+                pc *= 1.0 - 0.2 * smoothstep(-0.6, 0.0, d);
+                col = pc;
+            }
+        }
+    }
+    return col;
+}
+
 fragment float4 pileF(PileOut in [[stage_in]], device const Pile* piles [[buffer(0)]], constant U& u [[buffer(1)]],
                       device const float4* occ [[buffer(2)]], device const float* H [[buffer(3)]]) {
     Pile P = piles[in.sid];
@@ -308,14 +336,13 @@ fragment float4 pileF(PileOut in [[stage_in]], device const Pile* piles [[buffer
         if (mat == 1) {
             c = h < 0.12 ? float3(0.96, 0.74, 0.3) : mix(float3(0.62, 0.05, 0.05), float3(0.92, 0.14, 0.1), h2);
         } else if (mat == 2) {
-            c = mix(float3(1.0, 0.9, 0.93), float3(0.97, 0.7, 0.8), h2 * h2);
-            if (h < 0.08) c = float3(0.86, 0.95, 0.8);
+            c = petalHeap(in.world, seed);
         } else {
             c = h < 0.3 ? float3(0.84, 0.18, 0.09) : (h < 0.55 ? float3(0.95, 0.45, 0.1) : (h < 0.8 ? float3(0.97, 0.74, 0.2) : float3(0.55, 0.3, 0.14)));
             c *= 0.85 + 0.25 * h2;
         }
         float edge = smoothstep(0.32, 0.5, max(abs(f.x), abs(f.y) * 1.2));
-        c *= 1.0 - 0.28 * edge;
+        if (mat != 2) c *= 1.0 - 0.28 * edge;
         c *= mix(1.05, 0.62, smoothstep(0.1, 1.0, v));
         c *= mix(0.9, 1.06, saturate(0.55 + slope * 1.2));
         col = c;

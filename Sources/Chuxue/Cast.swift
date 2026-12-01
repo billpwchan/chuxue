@@ -64,7 +64,7 @@ final class Project {
 }
 
 final class Snowman {
-    enum Act { case rise, idle, walk, scoop, windup, recoil, dizzy, carried, air, offstage, fetchHat, build, wave, sink, senko, qing, chew, pounce, shake, pound, nibble, gaze, binky }
+    enum Act { case rise, idle, walk, scoop, windup, recoil, dizzy, carried, air, offstage, fetchHat, build, wave, sink, senko, qing, chew, pounce, shake, pound, nibble, gaze, binky, fly, perch }
 
     let id: Int
     var x: Float
@@ -145,6 +145,19 @@ final class Snowman {
     var cakeId: Int?
     var sniffUntil: Float = 0
     var gazeSlot: Float = 1
+    // White-eyes
+    var flyFrom = V2(0, 0), flyTo = V2(0, 0), flyCtrl = V2(0, 0)
+    var flyT: Float = 0, flyDur: Float = 1
+    var flySurf: Surface?
+    var perching = false
+    var flap: Float = 0
+    var peck: Float = 0
+    var peckN = 0
+    var peckT: Float = 0
+    var beak: Float = 0
+    var nextLook: Float = 0
+    var nextSong: Float = 0
+    var songUntil: Float = 0
     var moonUntil: Float = 0
     /// Where a lion's mouth is, rearing included.
     var lionMouth: V2 { headCenter + V2(-side * rear.x * 15 * 0.15 * S + facing.x * headR * 0.3 * S, headR * S * 0.45 - rear.x * 15 * S) }
@@ -162,7 +175,7 @@ final class Snowman {
         switch act { case .idle, .walk, .wave: return project != nil; default: return true }
     }
     var standing: Bool {
-        switch act { case .carried, .air, .offstage, .rise, .sink: return false; default: return true }
+        switch act { case .carried, .air, .offstage, .rise, .sink, .fly, .perch: return false; default: return true }
     }
 
     // Local (y up) to world (y down) about the ground contact, matching the shader.
@@ -226,7 +239,7 @@ final class Cast {
     var maxPop: Int {
         guard let s = world.stage else { return 0 }
         let n = Int(clampf(Float(s.n) / 280, 2, 6))
-        switch world.scene.species { case .lion: return min(n, 2); case .rabbit: return min(n, 3); default: return n }
+        switch world.scene.species { case .lion: return min(n, 2); case .rabbit: return min(n, 3); case .mejiro: return min(n + 1, 5); default: return n }
     }
 
     // MARK: Update
@@ -299,6 +312,7 @@ final class Cast {
         var hr = species == .snowman ? br * rng.r(0.7, 0.78) : br * rng.r(0.84, 0.9)
         if species == .lion { br = 6.6; hr = rng.r(12.2, 13.2) }
         if species == .rabbit { br = rng.r(6.8, 7.6); hr = br * rng.r(0.9, 0.98) }
+        if species == .mejiro { br = rng.r(5.0, 5.5); hr = br * rng.r(0.7, 0.76) }
         let m = Snowman(id: nextId, x: px, surf: s, bodyR: br, headR: hr, hat: species == .snowman ? hat : rng.i(5), scarf: scarf)
         if species != .snowman {
             let styles = Set(men.map { $0.hat })
@@ -318,6 +332,17 @@ final class Cast {
         nextId += 1
         m.act = .rise; m.t = 0; m.scale = 0.05; m.wake = 0
         men.append(m)
+        if species == .mejiro {
+            // White-eyes fly in from off the screen.
+            m.hat = rng.i(2)
+            m.scale = 1; m.wake = 1; m.alpha = 1
+            let fromLeft = rng.chance(0.5)
+            m.x = fromLeft ? world.minX - 30 : world.maxX + 30
+            m.y = world.minY + rng.r(80, 300)
+            let ty = s.topAt(px) + 1.4
+            birdFlyTo(m, V2(px, ty), surf: s)
+            return
+        }
         if species == .snowman { world.burst(V2(px, s.topAt(px)), n: 8, speed: 45, r: 4) }
     }
 
@@ -327,6 +352,7 @@ final class Cast {
         if world.scene.species == .yukata { directKids(dt); return }
         if world.scene.species == .lion { directLions(dt); return }
         if world.scene.species == .rabbit { directRabbits(dt); return }
+        if world.scene.species == .mejiro { directBirds(dt); return }
         let idle = men.filter { !$0.busy && $0.standing }
         // Fights
         if clock > nextFight {
@@ -425,10 +451,13 @@ final class Cast {
         case .nibble: rabbitNibble(m, dt)
         case .gaze: rabbitGaze(m, dt)
         case .binky: rabbitBinky(m, dt)
+        case .fly: birdFly(m, dt)
+        case .perch: birdPerch(m, dt)
         }
         if m.species == .yukata { kidOverlay(m, dt) }
         if m.species == .lion { lionOverlay(m, dt) }
         if m.species == .rabbit { rabbitOverlay(m, dt) }
+        if m.species == .mejiro { birdOverlay(m, dt) }
 
         if m.standing && m.act != .walk && m.act != .build { m.lift = max(m.lift - dt * 40, 0) }
         if m.standing { follow(m) }
@@ -560,6 +589,7 @@ final class Cast {
             if m.species == .yukata { m.hopH = rng.r(1.2, 2.0); m.hopDur = 0.24; m.hopTo = m.x + clampf(dx, -7, 7) }
             if m.species == .lion { m.hopH = rng.r(1.5, 3.0); m.hopDur = 0.2; m.hopTo = m.x + clampf(dx, -8, 8) }
             if m.species == .rabbit { m.hopH = rng.r(6, 9) * (abs(dx) < 6 ? 0.5 : 1); m.hopDur = 0.34; m.hopTo = m.x + clampf(dx, -hopLen * 1.4, hopLen * 1.4) }
+            if m.species == .mejiro { m.hopH = rng.r(1.8, 2.8); m.hopDur = 0.13; m.hopTo = m.x + clampf(dx, -8, 8) }
         }
         m.hopT += dt
         let u = m.hopT / m.hopDur
@@ -1080,6 +1110,7 @@ final class Cast {
 
     private func lit(_ m: Snowman) -> V4 {
         guard world.fireworks.active || world.fireworks.senko != nil || world.newYear.active || world.midAutumn.active else { return .zero }
+        // (white-eyes and others take no scene light)
         let l = world.fireworks.light(at: m.headCenter + V2(0, -30)) + world.newYear.light(at: m.headCenter) + world.midAutumn.light(at: m.headCenter)
         return V4(min(l.x, 1.2), min(l.y, 1.2), min(l.z, 1.2), 0)
     }
@@ -1180,6 +1211,19 @@ final class Cast {
         }
         for m in men where m.alpha > 0.01 {
             let hatType: Float = (m.hatOn && m.hat > 0) ? Float(m.hat) : 0
+            if m.species == .mejiro {
+                let flying: Float = (m.act == .fly || m.act == .carried || m.act == .air) ? 1 : 0
+                figures.append(FigureGPU(
+                    f0: V4(m.x, m.y, m.S, m.alpha * fade),
+                    f1: V4(m.facing.x, m.squash.x, m.lean.x, m.headDx.x),
+                    f2: V4(m.headDy.x, m.flap, flying, m.blink),
+                    f3: V4(m.look.x, m.look.y, m.peck, m.side),
+                    f4: V4(Float(m.hat), 4, 0, 0),
+                    f5: V4(m.seed, m.tail, m.squint, m.wake),
+                    f6: V4(m.bodyR, m.headR, 0, m.beak),
+                    f7: lit(m)))
+                continue
+            }
             if m.species == .rabbit {
                 figures.append(FigureGPU(
                     f0: V4(m.x, m.y, m.S, m.alpha * fade),
@@ -1752,5 +1796,139 @@ extension Cast {
             m.lean.target = 0
             m.act = .idle; m.t = 0; m.timer = rng.r(1.5, 3)
         }
+    }
+}
+
+
+// MARK: - White-eyes
+
+extension Cast {
+    /// A place to land: a spot on the Dock or on top of a window, not taken by another bird.
+    fileprivate func birdSpot(_ m: Snowman, preferNear x: Float? = nil) -> (V2, Surface)? {
+        let wins = world.surfaces.filter { $0.kind == .window && $0.alive && $0.n > 90 }
+        for _ in 0..<10 {
+            let s: Surface? = (wins.isEmpty || rng.chance(0.55)) ? world.stage : wins.randomElement()
+            guard let s, s.n > 50 else { continue }
+            var px = s.x0 + rng.r(24, Float(s.n) - 24)
+            if let x, s === world.stage, rng.chance(0.6) { px = clampf(x + rng.r(-160, 160), s.x0 + 24, s.x1 - 24) }
+            guard let i = s.cell(px), s.vis[i] != 0 else { continue }
+            if men.contains(where: { $0 !== m && $0.species == .mejiro && simd_distance($0.act == .fly ? $0.flyTo : V2($0.x, $0.y), V2(px, s.topAt(px))) < 26 }) { continue }
+            return (V2(px, s.topAt(px) + 1.4), s)
+        }
+        return nil
+    }
+
+    fileprivate func birdFlyTo(_ m: Snowman, _ p: V2, surf: Surface?, perch: Bool = false) {
+        m.flyFrom = V2(m.x, m.y)
+        m.flyTo = p; m.flySurf = surf; m.perching = perch
+        let d = simd_distance(m.flyFrom, p)
+        m.flyDur = clampf(0.45 + d / 520, 0.5, 2.2)
+        m.flyCtrl = (m.flyFrom + p) * 0.5 + V2(0, -min(30 + d * 0.28, 160))
+        m.flyT = 0; m.act = .fly; m.t = 0
+        m.surf = nil; m.lift = 0; m.hopT = -1; m.peckN = 0; m.peck = 0
+        m.squash.v -= 2
+    }
+
+    fileprivate func birdTakeOff(_ m: Snowman, near x: Float? = nil) {
+        if let (p, s) = birdSpot(m, preferNear: x) { birdFlyTo(m, p, surf: s) }
+        else if let s = world.stage { let px = clampf(m.x, s.x0 + 24, s.x1 - 24); birdFlyTo(m, V2(px, s.topAt(px) + 1.4), surf: s) }
+    }
+
+    func startleBirds(at p: V2) {
+        for m in men where m.species == .mejiro && (m.standing || m.act == .perch) && simd_distance(m.bodyCenter, p) < 220 {
+            birdTakeOff(m)
+        }
+    }
+
+    fileprivate func directBirds(_ dt: Float) {
+        let birds = men.filter { $0.species == .mejiro }
+        // A sprig in hand: the nearest bird comes to perch on it.
+        if let pp = world.sakura.perch, !birds.contains(where: { $0.act == .perch || ($0.act == .fly && $0.perching) }) {
+            if let m = birds.filter({ $0.standing && $0.wake > 0.5 }).min(by: { simd_distance(V2($0.x, $0.y), pp) < simd_distance(V2($1.x, $1.y), pp) }) {
+                birdFlyTo(m, pp, surf: nil, perch: true)
+            }
+        }
+        // Now and then one moves to another spot, often a window top.
+        if clock > nextBuild {
+            nextBuild = clock + rng.r(7, 16)
+            if let m = birds.filter({ $0.standing && $0.act == .idle }).randomElement() { birdTakeOff(m) }
+        }
+    }
+
+    fileprivate func birdFly(_ m: Snowman, _ dt: Float) {
+        m.flyT += dt
+        var to = m.flyTo
+        if m.perching {
+            guard let pp = world.sakura.perch else { m.perching = false; birdTakeOff(m); return }
+            to = pp; m.flyTo = pp
+        } else if let s = m.flySurf {
+            if s.alive, let i = s.cell(to.x), s.vis[i] != 0 { to.y = s.topAt(to.x) + 1.4; m.flyTo = to }
+            else if m.flyT > 0.1 { birdTakeOff(m); return }
+        }
+        let u = min(m.flyT / m.flyDur, 1)
+        let e = u * u * (3 - 2 * u)
+        let a = m.flyFrom, c = m.flyCtrl
+        let pos = (1 - e) * (1 - e) * a + 2 * (1 - e) * e * c + e * e * to
+        let dx = pos.x - m.x
+        if abs(dx) > 0.15 { m.side = dx > 0 ? 1 : -1 }
+        m.x = pos.x; m.y = pos.y
+        m.flap += dt * (u > 0.86 ? 26 : 42)
+        m.tail += (0.3 - m.tail) * min(dt * 6, 1)
+        guard u >= 1 else { return }
+        m.flap = 0
+        if m.perching { m.act = .perch; m.t = 0; m.squash.x = 0.86; m.squash.v -= 2; return }
+        if let s = m.flySurf, s.alive, let i = s.cell(m.x), s.vis[i] != 0 {
+            m.surf = s
+            m.groundY = s.topAt(m.x) + 1.4; m.y = m.groundY
+            m.act = .idle; m.t = 0; m.timer = rng.r(3, 7)
+            m.squash.x = 0.84; m.squash.v -= 2; m.tail = -0.8
+        } else { birdTakeOff(m) }
+    }
+
+    fileprivate func birdPerch(_ m: Snowman, _ dt: Float) {
+        guard let pp = world.sakura.perch else { birdTakeOff(m, near: m.x); return }
+        m.x = pp.x; m.y = pp.y
+        if simd_length(world.cursorV) > 1100 && m.t > 0.6 { birdTakeOff(m, near: m.x); return }
+        m.lean.target = clampf(-world.cursorV.x * 0.0005, -0.35, 0.35)
+        m.side = 1
+        if m.t > 0.4 && m.peckN == 0 && rng.chance(dt * 1.6) { m.peckN = Int(rng.r(2, 5)); m.peckT = 0 }
+    }
+
+    fileprivate func birdOverlay(_ m: Snowman, _ dt: Float) {
+        m.homeTimer = 0
+        if m.act != .fly && m.act != .carried && m.act != .air { m.flap = 0 }
+        if m.act == .carried { m.flap += dt * 46 }
+        // Thrown or dropped, or swept at: it flies.
+        if m.act == .air || m.act == .wave || m.act == .dizzy || m.act == .offstage { birdTakeOff(m, near: m.x); return }
+        if m.act == .walk, abs(m.walkTo - m.x) > 50 {
+            if rng.chance(0.4) { birdTakeOff(m, near: m.x); return }
+            m.walkTo = m.x + clampf(m.walkTo - m.x, -36, 36)
+        }
+        if m.act == .walk && m.hopT < 0 { m.rest = min(m.rest, 0.06) }
+        m.tail += (-m.tail * 4 + sin(clock * 2 + m.seed) * 0.05) * min(dt, 0.05)
+        // Pecking: quick dips in runs of two to five
+        if m.peckN > 0 {
+            m.peckT += dt
+            let k = m.peckT / 0.3
+            m.peck = k < 0.6 ? sin(min(k / 0.6, 1) * .pi) : 0
+            if k >= 1 { m.peckT = 0; m.peckN -= 1 }
+        } else { m.peck = max(m.peck - dt * 8, 0) }
+        guard m.act == .idle else { return }
+        if clock > m.nextLook {
+            m.nextLook = clock + rng.r(0.6, 2.4)
+            if rng.chance(0.45) { m.side = -m.side }
+            m.headDy.v += rng.r(-20, 20)
+            if m.peckN == 0 && rng.chance(0.45) { m.peckN = Int(rng.r(2, 5)); m.peckT = 0 }
+        }
+        // A little song, a beat at a time.
+        if clock > m.nextSong {
+            m.nextSong = clock + rng.r(9, 22)
+            m.songUntil = clock + 0.9
+        }
+        if clock < m.songUntil {
+            let k = (m.songUntil - clock) / 0.9
+            m.beak = max(sin(k * 3 * .pi), 0)
+            m.headDy.target = 0.6
+        } else { m.beak = max(m.beak - dt * 8, 0); m.headDy.target = 0 }
     }
 }

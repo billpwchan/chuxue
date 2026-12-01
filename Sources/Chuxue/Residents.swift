@@ -3,7 +3,7 @@ import Foundation
 /// Who lives on the Dock. Every species walks, hops, gets picked up and flung the same way;
 /// they differ in how they look and in what they do when left alone.
 enum Species: Int {
-    case snowman = 0, yukata = 1, lion = 2, rabbit = 3
+    case snowman = 0, yukata = 1, lion = 2, rabbit = 3, mejiro = 4
 }
 
 extension SceneID {
@@ -13,6 +13,7 @@ extension SceneID {
         case .fireworks: return .yukata
         case .lunarNewYear: return .lion
         case .midAutumn: return .rabbit
+        case .sakura: return .mejiro
         default: return nil
         }
     }
@@ -561,11 +562,115 @@ float4 drawRabbit(Figure F, float2 p, float aa, float time) {
     return acc;
 }
 
+// Mejiro (Japanese white-eye): olive-green back, yellow throat, a white ring round the eye.
+float4 drawMejiro(Figure F, float2 p, float aa, float time) {
+    float headDx = F.f[1].w;
+    float headDy = F.f[2].x, flap = F.f[2].y, fly = saturate(F.f[2].z), blink = F.f[2].w;
+    float peck = F.f[3].z, side = F.f[3].w;
+    float tailWag = F.f[5].y, squint = F.f[5].z, wake = F.f[5].w;
+    float bodyR = F.f[6].x, hr = F.f[6].y, beak = F.f[6].w;
+    int pal = int(F.f[4].x + 0.5);
+    p.x *= side >= 0.0 ? 1.0 : -1.0;     // draw facing +x
+    float4 acc = float4(0);
+    float3 green = pal == 1 ? float3(0.6, 0.68, 0.22) : float3(0.52, 0.64, 0.2);
+    float3 olive = green * 0.74, dark = float3(0.26, 0.3, 0.14);
+    float3 yellow = float3(0.99, 0.86, 0.28), belly = float3(0.95, 0.93, 0.86), flank = float3(0.84, 0.78, 0.68);
+    float tilt = mix(0.45, 0.1, fly) - peck * 0.4;
+    float2 bc = float2(-0.3, mix(2.4, 0.6, fly) + bodyR * 0.82);
+    float2 q = rot2(p - bc, -tilt);                  // body frame, +x forward
+    // Legs, tucked away in flight
+    if (fly < 0.5) {
+        float hb;
+        for (int i = 0; i < 2; i++) {
+            float2 hip = bc + float2(0.7 - i * 1.6, -bodyR * 0.55);
+            float2 foot = float2(hip.x + 0.5, 0.35);
+            float leg = min(sdSeg(p, hip, foot, hb) - 0.3, sdSeg(p, foot - float2(0.9, 0), foot + float2(1.2, 0), hb) - 0.26);
+            over(acc, float3(0.5, 0.42, 0.42) * (i == 0 ? 1.0 : 0.8), cover(leg, aa));
+        }
+    }
+    // Flight feathers: the far wing behind the body
+    float2 sh = float2(bodyR * 0.15, bodyR * 0.3);
+    float w = 1.15 * sin(flap) + 0.15;
+    if (fly > 0.5) {
+        float wf = w * 0.85 + 0.12;
+        float2 d = float2(-cos(wf), sin(wf));
+        float along = dot(q - sh, d), across = dot(q - sh, float2(-d.y, d.x));
+        float L = bodyR * 1.7;
+        float wing = (length(float2((along - L * 0.5) / (L * 0.5), across / (bodyR * 0.34 * (1.1 - along / L * 0.6)))) - 1.0) * bodyR * 0.3;
+        over(acc, dark * 1.15, cover(wing, aa));
+    }
+    // Tail
+    {
+        float hb;
+        float2 t0 = float2(-bodyR * 0.85, -0.3), t1 = float2(-bodyR * 2.05, -bodyR * 0.42 + tailWag * 1.6);
+        float tail = sdSeg(q, t0, t1, hb) - mix(1.25, 0.95, hb);
+        over(acc, dark * (0.95 + 0.15 * hb), cover(tail, aa));
+    }
+    // Body
+    float2 bq = q / float2(bodyR * 1.18, bodyR * 0.86);
+    float body = (length(bq) - 1.0) * bodyR * 0.86;
+    if (body < aa * 2.0) {
+        float3 col = green;
+        float under = smoothstep(-0.05, -0.55, bq.y);                  // the underside
+        col = mix(col, mix(flank, belly, smoothstep(-0.1, 0.5, bq.x)), under);
+        float throat = smoothstep(0.25, 0.75, bq.x) * smoothstep(0.35, -0.25, bq.y);
+        col = mix(col, yellow, throat);
+        col = clayLit(col, clamp(bq * float2(0.8, 1.0), -0.95, 0.95));
+        over(acc, col, cover(body, aa));
+    }
+    // The near wing: folded along the back, or beating
+    if (fly < 0.5) {
+        float2 wq = rot2(q - float2(-bodyR * 0.3, bodyR * 0.14), 0.18) / float2(bodyR * 0.92, bodyR * 0.47);
+        float wing = (length(wq) - 1.0) * bodyR * 0.47;
+        float3 wc = mix(olive, dark, smoothstep(-0.2, -0.9, wq.x));
+        wc *= 0.92 + 0.12 * saturate(wq.y + 0.4);
+        over(acc, wc, cover(wing, aa));
+        float hb;
+        float edge = sdSeg(q, float2(bodyR * 0.25, bodyR * 0.02), float2(-bodyR * 1.15, -bodyR * 0.18), hb) - 0.22;
+        over(acc, dark * 0.9, cover(edge, aa) * 0.5);
+    } else {
+        float2 d = float2(-cos(w), sin(w));
+        float along = dot(q - sh, d), across = dot(q - sh, float2(-d.y, d.x));
+        float L = bodyR * 1.85;
+        float wing = (length(float2((along - L * 0.5) / (L * 0.5), across / (bodyR * 0.36 * (1.1 - along / L * 0.6)))) - 1.0) * bodyR * 0.32;
+        float3 wc = mix(olive, dark, smoothstep(0.4, 0.95, along / L));
+        over(acc, wc, cover(wing, aa));
+    }
+    // Head
+    float2 hc = bc + rot2(float2(bodyR * 0.95, bodyR * 0.66), tilt * 0.6) + float2(headDx, headDy) + float2(1.6, -2.3) * peck;
+    float hd = length(p - hc) - hr;
+    if (hd < aa * 2.0) {
+        float2 hq = (p - hc) / hr;
+        float3 col = green;
+        float thr = smoothstep(-0.05, -0.6, hq.y) * smoothstep(-0.4, 0.3, hq.x);
+        col = mix(col, yellow, thr);
+        col = clayLit(col, clamp(hq, -0.95, 0.95));
+        over(acc, col, cover(hd, aa));
+    }
+    // Beak: upper and lower mandible, parted when it sings
+    {
+        float hb;
+        float2 b0 = hc + float2(hr * 0.82, -hr * 0.05);
+        float up = sdSeg(p, b0, b0 + float2(2.1, -0.25), hb) - mix(0.6, 0.12, hb);
+        float lo = sdSeg(p, b0 - float2(0, 0.25), b0 + float2(1.8, -0.6 - beak * 0.9), hb) - mix(0.45, 0.1, hb);
+        over(acc, float3(0.22, 0.22, 0.26), cover(min(up, lo), aa));
+    }
+    // The white eye-ring and the eye
+    float2 ec = hc + float2(hr * 0.2, hr * 0.14);
+    float close = max(max(blink, squint), 1.0 - smoothstep(0.2, 0.7, wake));
+    over(acc, float3(1.0), cover(abs(length(p - ec) - 1.05) - 0.42, aa));
+    float2 ed = (p - ec) / float2(1.0, max(1.0 - close, 0.18));
+    over(acc, float3(0.1, 0.08, 0.08), cover((length(ed) - 0.78) * max(1.0 - close, 0.18), aa));
+    over(acc, float3(1.0), cover(length(p - ec - float2(0.25, 0.3)) - 0.24, aa) * (1.0 - close));
+    return acc;
+}
+
 float4 drawResident(Figure F, int species, float2 p, float aa, float time) {
     float4 c = float4(0);
     if (species == 1) c = drawKid(F, p, aa, time);
     else if (species == 2) c = drawLion(F, p, aa, time);
     else if (species == 3) c = drawRabbit(F, p, aa, time);
+    else if (species == 4) c = drawMejiro(F, p, aa, time);
     // Burst light: what faces the sky takes the colour of the shell.
     float3 L = F.f[7].rgb;
     c.rgb = c.rgb * (1.0 + L * 0.9) + L * 0.06 * c.a;
