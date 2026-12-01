@@ -5,7 +5,7 @@ import simd
 struct FlakeGPU { var a: V4; var b: V4; var c: V4 }
 struct SpriteGPU { var a: V4; var b: V4; var c: V4 }
 struct PileGPU { var p0: V4; var p1: V4; var p2: V4 }
-struct FigureGPU { var f0: V4; var f1: V4; var f2: V4; var f3: V4; var f4: V4; var f5: V4; var f6: V4 }
+struct FigureGPU { var f0: V4; var f1: V4; var f2: V4; var f3: V4; var f4: V4; var f5: V4; var f6: V4; var f7: V4 = .zero }
 
 enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7, smoke = 8, beam = 9, veil = 10 }
 
@@ -334,6 +334,7 @@ final class World {
         flakes.removeAll(); clumps.removeAll(); puffs.removeAll()
         for s in surfaces { for i in s.h.indices { s.h[i] = 0 } }
         fireworks.reset()
+        cast.reset()
     }
 
     private func readInput(now: Double) {
@@ -574,6 +575,7 @@ final class World {
     }
 
     func burst(_ p: V2, n: Int, speed: Float, r: Float, up: Float = 0.6) {
+        guard scene.fall == .snow else { return }
         for _ in 0..<n {
             let a = rng.r(0, 2 * .pi)
             let s = rng.r(0.3, 1) * speed

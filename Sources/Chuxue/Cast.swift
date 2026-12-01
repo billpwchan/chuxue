@@ -64,7 +64,7 @@ final class Project {
 }
 
 final class Snowman {
-    enum Act { case rise, idle, walk, scoop, windup, recoil, dizzy, carried, air, offstage, fetchHat, build, wave, sink }
+    enum Act { case rise, idle, walk, scoop, windup, recoil, dizzy, carried, air, offstage, fetchHat, build, wave, sink, senko }
 
     let id: Int
     var x: Float
@@ -118,6 +118,15 @@ final class Snowman {
     var project: Project?
     var homeTimer: Float = 0
     var lastThrow: Float = -100
+    var species: Species = .snowman
+    // Kids at a fireworks festival
+    var fanUntil: Float = 0
+    var fanNext: Float = 0
+    var cheerAt: Float = -1
+    var senkoT: Float = -1
+    var watching: V2?
+    var cheerUntil: Float = 0
+    var fanAng: Float = 0
 
     init(id: Int, x: Float, surf: Surface, bodyR: Float, headR: Float, hat: Int, scarf: Int) {
         self.id = id; self.x = x; self.surf = surf
@@ -151,6 +160,14 @@ final class Snowman {
         let sh = V2(s * bodyR * sx * 0.62, bodyR * sy * 1.38)
         let L = bodyR * 1.35
         return world(sh + V2(s * cos(ang), sin(ang)) * L)
+    }
+
+    /// A kid's hand: arms hang from the shoulders of the yukata (see drawKid).
+    func kidHand(_ s: Float) -> V2 {
+        let ang = s == side ? armF.x : armB.x
+        let a = ang - 0.6
+        let sh = V2(s * bodyR * 0.57, 2 * bodyR * sy - 2)
+        return world(sh + V2(s * cos(a), sin(a)) * bodyR * 0.95)
     }
 
     func hits(_ p: V2, pad: Float) -> Bool {
@@ -194,7 +211,7 @@ final class Cast {
 
     func update(_ dt: Float) {
         clock += dt
-        let on = world.settings.snowmen && world.settings.snowing && world.scene.hasSnowmen && world.stage != nil
+        let on = world.settings.snowmen && world.settings.snowing && world.scene.species != nil && world.stage != nil
         if on && !wasOn {
             births = [0.9, 1.6, 2.3].map { clock + $0 }
             nextFight = clock + (demo ? 5 : 14); nextBuild = clock + (demo ? 4 : 24)
@@ -226,6 +243,13 @@ final class Cast {
             try? (lines + ["balls \(balls.count) shots \(shots.count) splats \(splats.count) clumps \(world.clumps.count)"] + surfs).joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
         }
     }
+    /// A new scene: everyone leaves at once (the world is faded out) and new residents arrive.
+    func reset() {
+        men.removeAll(); balls.removeAll(); hats.removeAll(); shots.removeAll(); splats.removeAll(); stars.removeAll()
+        grabbed = nil
+        wasOn = false
+    }
+
     private let statePath = ProcessInfo.processInfo.environment["CHUXUE_STATE"]
     private var lastDump: Float = 0
 
@@ -246,17 +270,26 @@ final class Cast {
         let usedHats = men.map { $0.hat }
         var hat = rng.i(5)
         for _ in 0..<4 where usedHats.filter({ $0 == hat }).count > 0 { hat = rng.i(5) }
-        let br = bodyR ?? rng.r(9.4, 10.8)
-        let m = Snowman(id: nextId, x: px, surf: s, bodyR: br, headR: br * rng.r(0.7, 0.78), hat: hat, scarf: scarf)
+        let species = world.scene.species ?? .snowman
+        let br = bodyR ?? (species == .snowman ? rng.r(9.4, 10.8) : rng.r(8.6, 9.8))
+        let hr = species == .snowman ? br * rng.r(0.7, 0.78) : br * rng.r(0.84, 0.9)
+        let m = Snowman(id: nextId, x: px, surf: s, bodyR: br, headR: hr, hat: species == .snowman ? hat : rng.i(5), scarf: scarf)
+        if species != .snowman {
+            let styles = Set(men.map { $0.hat })
+            for _ in 0..<6 where styles.contains(m.hat) { m.hat = rng.i(5) }
+        }
+        m.species = species
+        m.fanNext = clock + rng.r(2, 8)
         nextId += 1
         m.act = .rise; m.t = 0; m.scale = 0.05; m.wake = 0
         men.append(m)
-        world.burst(V2(px, s.topAt(px)), n: 8, speed: 45, r: 4)
+        if species == .snowman { world.burst(V2(px, s.topAt(px)), n: 8, speed: 45, r: 4) }
     }
 
     // MARK: Director
 
     private func direct(_ dt: Float) {
+        if world.scene.species == .yukata { directKids(dt); return }
         let idle = men.filter { !$0.busy && $0.standing }
         // Fights
         if clock > nextFight {
@@ -346,7 +379,9 @@ final class Cast {
         case .offstage: offstage(m, dt)
         case .fetchHat: fetchHat(m, dt)
         case .build: build(m, dt)
+        case .senko: kidSenko(m, dt)
         }
+        if m.species == .yukata { kidOverlay(m, dt) }
 
         if m.standing && m.act != .walk && m.act != .build { m.lift = max(m.lift - dt * 40, 0) }
         if m.standing { follow(m) }
@@ -387,9 +422,10 @@ final class Cast {
         let u = m.t / 1.35
         let e = u < 1 ? 1 + 2.4 * pow(u - 1, 3) + 1.4 * pow(u - 1, 2) : 1
         m.scale = clampf(e, 0.05, 1.12)
+        if m.species != .snowman { m.alpha = min(m.t / 0.4, 1) }
         if u > 0.62 && m.wake < 1 {
             if m.wake == 0 {
-                world.burst(m.headCenter, n: 6, speed: 40, r: 3.5)
+                if m.species == .snowman { world.burst(m.headCenter, n: 6, speed: 40, r: 3.5) }
                 sparkle(m.headTop, n: 5)
             }
             m.wake = min(m.wake + dt * 3.5, 1)
@@ -407,7 +443,7 @@ final class Cast {
         let u = m.t / 1.0
         m.scale = max(1 - u * u, 0.02)
         m.alpha = max(1 - u * 0.7, 0)
-        if m.t < dt * 1.5 { world.burst(m.bodyCenter, n: 6, speed: 30, r: 3.5) }
+        if m.t < dt * 1.5 && m.species == .snowman { world.burst(m.bodyCenter, n: 6, speed: 30, r: 3.5) }
     }
 
     private func idle(_ m: Snowman, _ dt: Float) {
@@ -422,7 +458,7 @@ final class Cast {
             m.act = .wave; m.t = 0; return
         }
         // Too close to a neighbour: step aside.
-        if let o = men.first(where: { $0 !== m && $0.surf === m.surf && abs($0.x - m.x) < 34 && $0.standing }) {
+        if m.watching == nil, let o = men.first(where: { $0 !== m && $0.surf === m.surf && abs($0.x - m.x) < 34 && $0.standing && $0.act != .senko }) {
             let (lo, hi) = span(m)
             m.walkTo = clampf(m.x + (m.x >= o.x ? 1 : -1) * 44, lo, hi)
             m.act = .walk; m.t = 0; return
@@ -474,6 +510,7 @@ final class Cast {
             m.hopTo = m.x + clampf(dx, -hopLen, hopLen)
             m.hopT = 0
             m.hopH = rng.r(5.4, 8.0) * (abs(dx) < 4 ? 0.5 : 1)
+            if m.species == .yukata { m.hopH = rng.r(1.2, 2.0); m.hopDur = 0.24; m.hopTo = m.x + clampf(dx, -7, 7) }
         }
         m.hopT += dt
         let u = m.hopT / m.hopDur
@@ -498,7 +535,7 @@ final class Cast {
                 m.squash.x = min(m.squash.x, 0.9); m.squash.v -= 2.6
                 m.headDy.v -= 25
                 m.v.x = 0
-                if let s = m.surf {
+                if let s = m.surf, m.species == .snowman {
                     if let i = s.cell(m.x), s.h[i] > 1.2 { s.dig(m.x, width: 8, depth: 0.45) }
                     if rng.chance(0.55) { world.spawnPuff(V2(m.x - m.side * 4, m.groundY - 1), v: V2(-m.side * 12, -10), r: 2.6, life: 0.5, a: 0.55) }
                 }
@@ -635,7 +672,7 @@ final class Cast {
             m.headDy.v -= impact * 0.08
             s.dig(m.x, width: 16, depth: min(impact * 0.004, 2.2))
             world.burst(V2(m.x, t), n: 7 + Int(impact / 150), speed: 40 + impact * 0.06, r: 4)
-            if impact > 520 && m.hatOn && rng.chance(0.6) { knockHat(m, dir: m.v.x >= 0 ? 1 : -1) }
+            if impact > 520 && m.hatOn && m.species == .snowman && rng.chance(0.6) { knockHat(m, dir: m.v.x >= 0 ? 1 : -1) }
             m.v = .zero
             m.lean.target = 0
             m.act = impact > 300 ? .dizzy : .idle
@@ -658,7 +695,7 @@ final class Cast {
         m.scale = 0.05; m.wake = 0; m.v = .zero
         m.y = s.topAt(m.x) + 1.1; m.groundY = m.y
         m.act = .rise; m.t = 0
-        world.burst(V2(m.x, s.topAt(m.x)), n: 8, speed: 45, r: 4)
+        if m.species == .snowman { world.burst(V2(m.x, s.topAt(m.x)), n: 8, speed: 45, r: 4) } else { m.alpha = 0 }
     }
 
     private func fetchHat(_ m: Snowman, _ dt: Float) {
@@ -986,6 +1023,12 @@ final class Cast {
         }
     }
 
+    private func lit(_ m: Snowman) -> V4 {
+        guard world.fireworks.active || world.fireworks.senko != nil else { return .zero }
+        let l = world.fireworks.light(at: m.headCenter + V2(0, -30))
+        return V4(min(l.x, 1.2), min(l.y, 1.2), min(l.z, 1.2), 0)
+    }
+
     // MARK: Input
 
     func hitTest(_ p: V2) -> Snowman? {
@@ -1087,9 +1130,10 @@ final class Cast {
                 f1: V4(m.facing.x, m.squash.x, m.lean.x, m.headDx.x),
                 f2: V4(m.headDy.x, m.side > 0 ? m.armF.x : m.armB.x, m.side > 0 ? m.armB.x : m.armF.x, m.blink),
                 f3: V4(m.look.x, m.look.y, m.held, m.side),
-                f4: V4(hatType, 0, Float(m.scarf), 0),
-                f5: V4(m.seed, m.tail, m.squint, m.wake),
-                f6: V4(m.bodyR, m.headR, m.armsFront ? 1 : 0, m.mouth)))
+                f4: V4(m.species == .snowman ? hatType : Float(m.hat), Float(m.species.rawValue), Float(m.scarf), 0),
+                f5: V4(m.seed, m.species == .snowman ? m.tail : m.fanAng, m.squint, m.wake),
+                f6: V4(m.bodyR, m.headR, m.armsFront ? 1 : 0, m.mouth),
+                f7: lit(m)))
         }
         for h in hats {
             figures.append(FigureGPU(
@@ -1129,3 +1173,98 @@ let debugLog = ProcessInfo.processInfo.environment["CHUXUE_DEMO"] != nil
 @inline(__always) func dlog(_ s: @autoclosure () -> String) { if debugLog { FileHandle.standardError.write((s() + "\n").data(using: .utf8)!) } }
 
 @inline(__always) func mix(_ a: V2, _ b: V2, t: Float) -> V2 { a + (b - a) * t }
+
+// MARK: - Kids at a fireworks festival
+
+extension Cast {
+    fileprivate func directKids(_ dt: Float) {
+        let idle = men.filter { $0.standing && $0.act == .idle && $0.watching == nil }
+        let free = men.filter { $0.standing && [.idle, .walk, .wave].contains($0.act) && $0.watching == nil }
+        if clock > nextBuild {
+            nextBuild = clock + rng.r(35, 70)
+            if !men.contains(where: { $0.act == .senko }), let a = idle.randomElement() {
+                a.act = .senko; a.senkoT = 0; a.t = 0
+                let (lo, hi) = span(a)
+                let others = free.filter { $0 !== a && $0.surf === a.surf }.sorted { abs($0.x - a.x) < abs($1.x - a.x) }.prefix(2)
+                for (i, o) in others.enumerated() {
+                    let sideOf: Float = i == 0 ? (o.x < a.x ? -1 : 1) : (others.first!.x < a.x ? 1 : -1)
+                    o.watching = a.kidHand(-a.side)
+                    o.walkTo = clampf(a.x + sideOf * rng.r(36, 42) * Float(i + 1), lo, hi)
+                    o.act = .walk; o.t = 0; o.hopT = -1; o.lift = 0
+                }
+            }
+        }
+        // The pointer rests by a kid: it waves.
+        inviteCooldown -= dt
+        let c = world.cursor
+        let near = men.filter { $0.standing && $0.act == .idle && simd_distance($0.headCenter, c) < 110 }
+        if !near.isEmpty && simd_length(world.cursorV) < 45 && !world.playMode { still += dt } else { still = 0 }
+        if still > 1.6, inviteCooldown <= 0, let m = near.first {
+            inviteCooldown = 10; still = 0
+            m.act = .wave; m.t = 0
+        }
+    }
+
+    /// A big shell: the kids cheer, each a beat apart.
+    func cheer() {
+        for m in men where m.species == .yukata && m.standing && m.act != .senko {
+            m.cheerAt = clock + rng.r(0.15, 0.55)
+        }
+    }
+
+    fileprivate func kidSenko(_ m: Snowman, _ dt: Float) {
+        m.senkoT += dt
+        m.squash.target = 0.8
+        m.armB.target = 0.25
+        m.facing.target = m.side * 0.25
+        let hand = m.kidHand(-m.side)
+        let ball = hand + V2(0, 8 * m.S)
+        world.fireworks.kidSenko(hand: hand, ball: ball, t: m.senkoT, dt: dt)
+        for o in men where o.watching != nil { o.watching = ball }
+        if m.senkoT > 15.5 {
+            m.act = .idle; m.t = 0; m.timer = rng.r(1, 3); m.senkoT = -1; m.squash.target = 1
+            for o in men where o.watching != nil { o.watching = nil; o.squash.target = 1; o.timer = rng.r(0.5, 2) }
+        }
+    }
+
+    fileprivate func kidOverlay(_ m: Snowman, _ dt: Float) {
+        let rest = m.side * 2.64
+        guard m.standing else { m.fanAng += (rest - m.fanAng) * min(dt * 6, 1); return }
+        let fw = world.fireworks
+        var focus: V2?
+        if m.act == .senko { focus = m.kidHand(-m.side) + V2(0, 8 * m.S) }
+        else if let w = m.watching { focus = w }
+        else if let s = fw.senko, !s.gone { focus = s.ball }
+        else if fw.clock - fw.lastBurst.t < 3.5 { focus = fw.lastBurst.p }
+        if let f = focus, simd_distance(world.cursor, m.headCenter) > 190 || m.watching != nil {
+            let d = f - m.headCenter
+            let n = max(simd_length(d), 1)
+            m.look += (V2(d.x / n, -d.y / n) - m.look) * min(dt * 6, 1)
+            if m.act == .idle { m.facing.target = clampf(d.x / n, -1, 1) * 0.3 }
+        }
+        if m.watching != nil && m.act == .idle {
+            m.squash.target = 0.88
+            m.timer = max(m.timer, 1)
+        }
+        if m.cheerAt >= 0 && clock >= m.cheerAt {
+            m.cheerAt = -1; m.cheerUntil = clock + 1.1
+            m.squash.v -= 3.2; m.headDy.v += 20
+        }
+        let cheering = clock < m.cheerUntil && m.act != .senko && m.act != .walk
+        if m.act == .idle && clock > m.fanNext && m.watching == nil {
+            m.fanUntil = clock + rng.r(3, 6); m.fanNext = m.fanUntil + rng.r(6, 14)
+        }
+        let fanning = m.act == .idle && clock < m.fanUntil && m.watching == nil
+        var fanT = rest
+        if cheering {
+            m.armF.target = 1.95; m.armB.target = 1.7; m.mouth = -1
+            fanT = -m.side * 0.15 + sin(clock * 9) * 0.25
+        } else if fanning {
+            m.armF.target = 0.8
+            fanT = -m.side * 0.42 + sin(clock * 14 + m.seed) * 0.32
+        } else if m.act == .senko {
+            fanT = m.side * 2.9
+        }
+        m.fanAng += (fanT - m.fanAng) * min(dt * 12, 1)
+    }
+}

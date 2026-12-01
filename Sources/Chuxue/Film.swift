@@ -325,8 +325,9 @@ enum Film {
             for item in ["File", "Edit", "Format", "View", "Window", "Help"] { x += text(item, x) + 20 }
 
             var r = W - 16
-            let clock = NSAttributedString(string: "Thu 24 Dec  21:41", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)])
-            r -= clock.size().width; _ = text("Thu 24 Dec  21:41", r)
+            let stamp = Film.stamp(for: Settings.shared.targetScene)
+            let clock = NSAttributedString(string: stamp, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)])
+            r -= clock.size().width; _ = text(stamp, r)
             r -= 34; _ = symbol("switch.2", r)
             r -= 32; _ = symbol("magnifyingglass", r)
             r -= 34; _ = symbol("wifi", r)
@@ -351,5 +352,37 @@ enum Film {
     private static func fail(_ msg: String) -> Never {
         FileHandle.standardError.write("film: \(msg)\n".data(using: .utf8)!)
         exit(1)
+    }
+
+    /// The menu bar clock for a scene: an evening on which the calendar would pick it.
+    static func stamp(for scene: SceneID) -> String {
+        var g = Calendar(identifier: .gregorian); g.timeZone = .current
+        func day(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ mi: Int) -> Date { g.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: mi))! }
+        func lunar(_ lm: Int, _ ld: Int, _ h: Int, _ mi: Int) -> Date {
+            var c = Calendar(identifier: .chinese); c.timeZone = .current
+            var d = day(2027, 1, 1, h, mi)
+            for _ in 0..<366 {
+                let l = c.dateComponents([.month, .day, .isLeapMonth], from: d)
+                if l.month == lm && l.day == ld && l.isLeapMonth != true { return d }
+                d = g.date(byAdding: .day, value: 1, to: d)!
+            }
+            return d
+        }
+        let date: Date
+        switch scene {
+        case .snow: date = day(2026, 12, 24, 21, 41)
+        case .countdown: date = day(2026, 12, 31, 23, 59)
+        case .lunarNewYear: date = lunar(1, 1, 20, 8)
+        case .sakura: date = day(2027, 4, 3, 14, 20)
+        case .rain: date = day(2027, 6, 18, 16, 5)
+        case .qixi: date = lunar(7, 7, 21, 30)
+        case .fireworks: date = day(2027, 8, 1, 20, 15)
+        case .midAutumn: date = lunar(8, 15, 21, 10)
+        case .autumn: date = day(2027, 11, 12, 17, 30)
+        }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.dateFormat = "EEE d MMM  HH:mm"
+        return f.string(from: date)
     }
 }

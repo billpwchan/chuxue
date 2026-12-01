@@ -183,7 +183,11 @@ final class Fireworks {
     /// scatters its last sparks (散り菊) and drops. Let go of ⌥ and the bead falls.
     struct Senko { var t: Float = 0; var ball: V2; var v: V2 = .zero; var held = true; var dropY: Float = 0; var gone = false }
     private(set) var senko: Senko?
+    private(set) var lastBurst: (p: V2, t: Double) = (.zero, -100)
+    private var kidSenkos: [(hand: V2, ball: V2, t: Float)] = []
+    private var kidDebt: Float = 0
     private var handLight: Light?
+    private var kidLight: Light?
     private var sparkDebt: Float = 0
 
     func senkoTick(_ dt: Float, pointer: V2, held: Bool) {
@@ -242,7 +246,27 @@ final class Fireworks {
 
     /// One spark of a sparkler, which may split when it dies. Phase 0 branches hard (松葉), phase 1
     /// droops long and thin (柳), phase 2 is a lone short spark (散り菊).
-    private func spark(from p: V2, depth: Int, phase: Float, dir: Float? = nil, speed: Float? = nil) {
+    /// A kid's own sparkler on the Dock: the same phases, a third of the reach.
+    func kidSenko(hand: V2, ball: V2, t: Float, dt: Float) {
+        kidSenkos.append((hand, ball, t))
+        let rate: Float
+        switch t {
+        case ..<1.2: rate = 0
+        case ..<2.5: rate = 10
+        case ..<8: rate = 22
+        case ..<12: rate = 16
+        case ..<15: rate = 3
+        default: rate = 0
+        }
+        kidDebt += rate * dt
+        while kidDebt >= 1 {
+            kidDebt -= 1
+            spark(from: ball, depth: 0, phase: t < 8 ? 0 : (t < 12 ? 1 : 2), scale: 0.38)
+        }
+        if t > 1.2 && t < 15, Int(t * 2) != Int((t - dt) * 2) { world.sound?.crackle(x: ball.x, n: 2) }
+    }
+
+    private func spark(from p: V2, depth: Int, phase: Float, dir: Float? = nil, speed: Float? = nil, scale: Float = 1) {
         // Each spark draws its whole short path as a hair-thin line, the way the eye sees it.
         let a = dir ?? (phase == 1 ? rng.r(-2.9, -0.25) : rng.r(0, 6.283))
         let sp: Float, life: Float, k: Float, g: Float
@@ -251,18 +275,36 @@ final class Fireworks {
         case 1: sp = rng.r(150, 240); life = rng.r(0.35, 0.6); k = 3.2; g = 260
         default: sp = rng.r(200, 320); life = rng.r(0.08, 0.13); k = 7; g = 40
         }
-        let v = V2(cos(a), sin(a)) * sp
-        addStar(p: p, v: v, life: life, k: k, g: g, col: V3(1.0, 0.86, 0.6), b: depth == 0 ? 1.5 : 1.25,
+        let v = V2(cos(a), sin(a)) * sp * (speed == nil ? scale : 1)
+        addStar(p: p, v: v, life: life, k: k, g: g * scale, col: V3(1.0, 0.86, 0.6), b: (depth == 0 ? 1.5 : 1.25) * (scale < 1 ? 0.75 : 1),
                 tail: phase == 1 ? 0.22 : life, width: 0.6, cool: true, hand: true)
         guard phase == 0, depth < 2 else { return }
         let end = Fireworks.position(p, v, k, g, life * 0.92)
         let n = depth == 0 ? Int(rng.r(2, 4.99)) : Int(rng.r(2, 3.99))
         events.append(Event(at: clock + Double(life * 0.92), run: { [unowned self] in
-            for _ in 0..<n { self.spark(from: end, depth: depth + 1, phase: 0, dir: a + rng.r(-0.8, 0.8), speed: sp * rng.r(0.5, 0.75)) }
+            for _ in 0..<n {
+                let da = a + rng.r(-0.8, 0.8)
+                // Branches leave a little apart, so the node does not bloom into a blob.
+                self.spark(from: end + V2(cos(da), sin(da)) * 1.2 * scale, depth: depth + 1, phase: 0, dir: da,
+                           speed: sp * scale * rng.r(0.5, 0.75), scale: scale)
+            }
         }))
     }
 
     func emitHand(_ front: inout [SpriteGPU], pointer: V2, fade: Float) {
+        for ks in kidSenkos {
+            let grow = smoothstepf(0, 1.2, ks.t) * (ks.t > 14 ? max(0, 1 - (ks.t - 14) / 1.5) : 1)
+            front.append(SpriteGPU(a: V4(ks.hand.x, ks.hand.y, 0.4, 0.95 * fade), b: V4(SK.wire.rawValue, 0.42, 0.12, 0.14),
+                                   c: V4(ks.ball.x, ks.ball.y, 0, 0)))
+            guard grow > 0.01 else { continue }
+            front.append(sprite(.glow, ks.ball, r: 14 * grow, a: 0.45 * grow * fade, w: 1, c: V4(1, 0.42, 0.12, 1)))
+            front.append(sprite(.glow, ks.ball, r: 3.2 * grow, a: 0.95 * fade, w: 1, c: V4(1, 0.7, 0.35, 1)))
+            front.append(sprite(.glow, ks.ball, r: 1.5 * grow, a: fade, w: 1, c: V4(1, 0.95, 0.8, 1)))
+        }
+        kidLight = kidSenkos.first.flatMap { ks in
+            ks.t > 1.2 && ks.t < 15 ? Light(p: ks.ball, col: V3(1, 0.55, 0.22), t0: clock, peak: 0.35 * (0.8 + 0.4 * rng.f()), radius: 70) : nil
+        }
+        kidSenkos.removeAll(keepingCapacity: true)
         guard let k = senko, !k.gone else { return }
         let grow = smoothstepf(0, 1.4, k.t)
         let late: Float = k.t > 20 ? max(0.35, 1 - (k.t - 20) / 3) : 1
@@ -347,6 +389,8 @@ final class Fireworks {
                                t0: clock, life: rng.r(9, 16), a: rng.r(0.05, 0.09)))
         }
         world.sound?.boom(at: p, size: size, crackle: shell == .kamuro || shell == .strobe || shell == .senrin)
+        lastBurst = (p, clock)
+        if size > 1.12 || shell == .senrin { world.cast.cheer() }
     }
 
     private func sphereDirs(_ n: Int) -> [V3] {
@@ -404,7 +448,7 @@ final class Fireworks {
     /// How much burst light reaches a point, and its colour.
     func light(at q: V2) -> V3 {
         var acc = V3(0, 0, 0)
-        if let h = handLight {
+        for h in [handLight, kidLight].compactMap({ $0 }) {
             let d = simd_distance(h.p, q) / h.radius
             acc += h.col * (h.peak / (1 + d * d * 4))
         }
@@ -454,7 +498,7 @@ final class Fireworks {
             back.append(sprite(.glow, head, r: 9, a: 0.5 * fade, w: 1, c: V4(1, 0.75, 0.45, 1)))
         }
         // Burst light catches the top edges of windows and the Dock.
-        guard !lights.isEmpty || handLight != nil else { return }
+        guard !lights.isEmpty || handLight != nil || kidLight != nil else { return }
         var edges: [(V2, V2)] = world.desk.windows.map {
             (V2(Float($0.rect.minX) + 8, Float($0.rect.minY) + 0.5), V2(Float($0.rect.maxX) - 8, Float($0.rect.minY) + 0.5))
         }

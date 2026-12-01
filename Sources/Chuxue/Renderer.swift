@@ -24,7 +24,7 @@ final class Renderer {
         self.device = device
         self.queue = queue
         do {
-            let lib = try device.makeLibrary(source: shaderSource + fireworksShaderSource, options: nil)
+            let lib = try device.makeLibrary(source: shaderSource + fireworksShaderSource + residentShaderSource, options: nil)
             func pso(_ v: String, _ f: String) throws -> MTLRenderPipelineState {
                 let d = MTLRenderPipelineDescriptor()
                 d.vertexFunction = lib.makeFunction(name: v)

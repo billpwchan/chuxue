@@ -16,7 +16,8 @@ struct U {
 struct Flake { float4 a; float4 b; float4 c; };
 struct Pile { float4 p0; float4 p1; float4 p2; };
 struct Sprite { float4 a; float4 b; float4 c; };
-struct Figure { float4 f[7]; };
+struct Figure { float4 f[8]; };
+float4 drawResident(Figure F, int species, float2 p, float aa, float time);
 
 constant float2 quadV[4] = { float2(-1, -1), float2(1, -1), float2(-1, 1), float2(1, 1) };
 
@@ -569,6 +570,9 @@ fragment float4 figF(FigOut in [[stage_in]], device const Figure* figs [[buffer(
         return acc * alpha;
     }
 
+    int species = int(F.f[4].y + 0.5);
+    if (species > 0) return drawResident(F, species, p, aa, u.time) * alpha;
+
     float sx = 1.0 / sqrt(max(sy, 0.4));
     float2 cb = float2(0, bodyR * sy);
     float2 ch = float2(headDx, 2.0 * bodyR * sy + headR * 0.72 + headDy);
@@ -699,6 +703,8 @@ fragment float4 figF(FigOut in [[stage_in]], device const Figure* figs [[buffer(
         float cv = cover((length(dd) - 1.0) * held, aa);
         if (cv > 0.0) over(acc, snowLit(min(length(dd), 0.999) * normalize(dd + 1e-5), p * 2.0, seed + 5.0, u.time), cv);
     }
+    float3 L = F.f[7].rgb;
+    acc.rgb = acc.rgb * (1.0 + L * 0.8) + L * 0.05 * acc.a;
     return acc * alpha;
 }
 """#
