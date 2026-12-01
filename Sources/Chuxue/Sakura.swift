@@ -3,7 +3,7 @@ import simd
 
 /// 花吹雪: petals drift down and heap up; now and then a gust tears a flurry loose across the
 /// screen. ⌥-hold puts a sprig of blossom in your hand for a white-eye to perch on; ⌥-click
-/// throws a handful of petals.
+/// throws a handful of petals; ⌥-drag is a gust of your own that carries them along its path.
 final class Sakura {
     unowned let world: World
     var active = false
@@ -17,7 +17,91 @@ final class Sakura {
 
     init(world: World) { self.world = world }
 
-    func reset() { gustT = -1; world.gust = 0; sprig = nil; lastGrip = nil; nextGust = clock + 12 }
+    func reset() { gustT = -1; world.gust = 0; sprig = nil; lastGrip = nil; nextGust = clock + 12; winds.removeAll(); stroke = nil }
+
+    // MARK: The hand's gust
+
+    /// A puff of the hand's wind, left along the stroke; it runs on a little and dies away.
+    struct Wind { var p: V2; var v: V2; var age: Float; var spin: Float }
+    private(set) var winds: [Wind] = []
+    private var stroke: (last: V2, moved: Float)?
+    private var wasDown = false
+    /// Strokes long enough to count, for the desktop hints.
+    private(set) var gustsByHand = 0
+    static let windLife: Float = 1.4, windR: Float = 84
+
+    func handTick(_ dt: Float, pointer: V2, play: Bool, down: Bool) {
+        defer { wasDown = down }
+        for i in winds.indices {
+            winds[i].age += dt
+            winds[i].p += winds[i].v * dt * 0.3
+            winds[i].v *= max(0, 1 - dt * 1.6)
+        }
+        winds.removeAll { $0.age > Sakura.windLife }
+        guard active, play, down else {
+            if let s = stroke, s.moved > 80 { gustsByHand += 1 }
+            stroke = nil
+            return
+        }
+        if !wasDown || stroke == nil { stroke = (pointer, 0); return }
+        guard var s = stroke else { return }
+        let step = simd_length(pointer - s.last)
+        guard step >= 12 else { return }
+        let v = world.cursorV
+        let sp = simd_length(v)
+        if sp > 60 {
+            let speed = min(sp, 1300)
+            // Turning one way or the other, the air curls the way the stroke bends.
+            let turn = s.moved > 0 ? (s.last.x - pointer.x) * v.y - (s.last.y - pointer.y) * v.x : 0
+            let dir = v / sp
+            winds.append(Wind(p: pointer, v: dir * speed, age: 0, spin: turn >= 0 ? 1 : -1))
+            // The wind brings blossom with it, as if torn from trees just out of sight.
+            // Slower than the stroke, so they hang along its path as a cloud and settle slowly.
+            let n = 6 + Int(speed / 200)
+            for _ in 0..<n {
+                let side = V2(-dir.y, dir.x) * rng.r(-34, 34)
+                world.scatter(pointer + side - dir * rng.r(0, 16), v: dir * speed * rng.r(0.18, 0.55) + side * rng.r(1, 2.5) + V2(0, -rng.r(10, 60)),
+                              kind: 4, size: rng.r(4.5, 9))
+            }
+            lift(near: pointer, v: dir * speed)
+            world.cast.startleBirds(at: pointer, within: 90)
+        }
+        s.moved += step
+        s.last = pointer
+        stroke = s
+    }
+
+    /// How the hand's wind moves a petal at `p`: toward the wind's own velocity, curling round its core.
+    func steer(_ f: inout Flake, _ dt: Float) {
+        guard !winds.isEmpty, f.kind == 4 else { return }
+        let R = Sakura.windR
+        for w in winds {
+            let d = f.p - w.p
+            let q = simd_length_squared(d)
+            guard q < R * R else { continue }
+            let k = 1 - q.squareRoot() / R
+            let fade = 1 - w.age / Sakura.windLife
+            // Air behind a hand moves well under the hand's own speed.
+            let curl = V2(-d.y, d.x) * (2.6 * w.spin)
+            let target = w.v * 0.4 + curl
+            f.v += (target - f.v) * min(k * k * fade * dt * 7, 1)
+            f.spin += w.spin * k * dt * 30
+        }
+    }
+
+    /// The gust skims the heaps it passes over and takes petals with it.
+    private func lift(near p: V2, v: V2) {
+        for s in world.surfaces where s.alive {
+            for _ in 0..<5 {
+                let x = p.x + rng.r(-22, 22)
+                guard let i = s.cell(x), s.vis[i] != 0, s.h[i] > 0.3 else { continue }
+                let top = s.topAt(x)
+                guard p.y > top - 70, p.y < top + 14 else { break }
+                s.h[i] = max(s.h[i] - 0.3, 0)
+                world.scatter(V2(x, top - 2), v: v * rng.r(0.35, 0.6) + V2(0, rng.r(-160, -70)), kind: 4, size: rng.r(4.5, 7.5))
+            }
+        }
+    }
 
     /// Where a bird stands on the sprig (its feet).
     var perch: V2? {

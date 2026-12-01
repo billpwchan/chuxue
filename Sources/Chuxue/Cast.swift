@@ -1959,8 +1959,8 @@ extension Cast {
         else if let s = world.stage { let px = clampf(m.x, s.x0 + 24, s.x1 - 24); birdFlyTo(m, V2(px, s.topAt(px) + 1.4), surf: s) }
     }
 
-    func startleBirds(at p: V2) {
-        for m in men where (m.species == .mejiro || m.species == .magpie) && (m.standing || m.act == .perch) && simd_distance(m.bodyCenter, p) < 220 {
+    func startleBirds(at p: V2, within r: Float = 220) {
+        for m in men where (m.species == .mejiro || m.species == .magpie) && (m.standing || m.act == .perch) && simd_distance(m.bodyCenter, p) < r {
             birdTakeOff(m)
         }
     }

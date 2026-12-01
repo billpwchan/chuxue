@@ -181,7 +181,20 @@ enum Film {
             var stills: [Double: String] = [:]
             var k = 2.0
             while k < secs { stills[k] = String(format: "%@_%02d", world.scene.rawValue, Int(k)); k += 2 }
-            if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .lunarNewYear {
+            if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .sakura {
+                // A gust by hand: down from the sky, skimming the Dock's heaped petals, and away up.
+                hold(1.5, stills: [1.4: "gust_0"])
+                move(to: { V2(220, 380) }, 0.8, arc: 20)
+                option = true
+                hold(0.4)
+                down = true
+                let path: [V2] = [V2(300, 560), V2(430, 680), V2(620, 704), V2(820, 706), V2(1000, 690), V2(1120, 600), V2(1180, 470)]
+                for (j, q) in path.enumerated() { move(to: { q }, 0.2); if j == 3 { render(still: "gust_a") } }
+                down = false
+                hold(3, stills: [0.15: "gust_b", 0.6: "gust_c", 1.2: "gust_d", 2.4: "gust_e"])
+                option = false
+                hold(1)
+            } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .lunarNewYear {
                 // 采青: dangle the green above a lion, then a few strings of firecrackers.
                 hold(2)
                 let lion = world.cast.men.filter { $0.standing }.min { abs($0.x - 640) < abs($1.x - 640) }

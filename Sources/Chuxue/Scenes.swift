@@ -153,7 +153,8 @@ extension SceneID {
             return SceneGuide(when: L("3 月中至 4 月", "3 月中至 4 月", "Mid-March to April"),
                               hold: L("举一枝樱花，绣眼鸟会飞来停", "舉一枝櫻花，繡眼鳥會飛來停", "Hold out a sprig and a white-eye perches"),
                               click: L("撒一把花瓣", "撒一把花瓣", "Toss a handful of petals"),
-                              more: [], residents: L("绣眼鸟", "繡眼鳥", "White-eyes"))
+                              more: [.init(gesture: .stroke, text: L("刮起一阵花吹雪", "颳起一陣花吹雪", "Whip up a flurry of petals"))],
+                              residents: L("绣眼鸟", "繡眼鳥", "White-eyes"))
         case .rain:
             return SceneGuide(when: L("5 月至 7 月下旬", "5 月至 7 月下旬", "May to late July"),
                               hold: L("撑一把伞，青蛙会来躲雨", "撐一把傘，青蛙會來躲雨", "Open an umbrella and the frogs shelter"),

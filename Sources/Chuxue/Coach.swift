@@ -108,7 +108,7 @@ final class Coach {
         switch g {
         case .click: world.clicks
         case .press: world.fireworks.byHand.charged
-        case .stroke: world.fireworks.byHand.drawn
+        case .stroke: world.scene == .sakura ? world.sakura.gustsByHand : world.fireworks.byHand.drawn
         default: 0
         }
     }

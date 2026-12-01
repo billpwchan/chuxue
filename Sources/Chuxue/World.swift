@@ -344,6 +344,7 @@ final class World {
         midAutumn.update(dt, pointer: cursor, held: playMode && scene == .midAutumn)
         sakura.active = scene == .sakura && settings.snowing
         sakura.update(dt, pointer: cursor, held: playMode && scene == .sakura)
+        sakura.handTick(dt, pointer: cursor, play: playMode && scene == .sakura, down: pointerDown)
         rain.active = scene == .rain && settings.snowing
         rain.update(dt, pointer: cursor, held: playMode && scene == .rain)
         autumn.active = scene == .autumn && settings.snowing
@@ -817,7 +818,8 @@ final class World {
                     f.v += (cv * 0.85 + away) * gain
                 }
             }
-            f.v = V2(clampf(f.v.x, -700, 700), clampf(f.v.y, -500, 700))
+            if f.layer > 0 { sakura.steer(&f, dt) }
+            f.v = V2(clampf(f.v.x, -900, 900), clampf(f.v.y, -600, 700))
             let y0 = f.p.y
             f.p += f.v * dt
             f.rot += f.spin * dt
