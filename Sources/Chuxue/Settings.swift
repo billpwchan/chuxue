@@ -17,13 +17,17 @@ final class Settings: ObservableObject {
     /// "auto" follows the calendar; otherwise a SceneID raw value.
     @Published var sceneMode: String { didSet { d.set(sceneMode, forKey: "sceneMode") } }
     @Published var sound: Bool { didSet { d.set(sound, forKey: "sound") } }
+    /// "system", or a Lang raw value.
+    @Published var language: String {
+        didSet { d.set(language, forKey: "language"); Lang.chosen = Lang(rawValue: language) }
+    }
     @Published var axTrusted = false
 
     private init() {
         d.register(defaults: [
             "snowing": true, "amount": 0.45, "wind": 0.12, "windowSnow": true,
             "snowmen": true, "lights": true, "music": false, "volume": 0.55, "track": 0,
-            "sceneMode": "auto", "sound": false,
+            "sceneMode": "auto", "sound": false, "language": "system",
         ])
         snowing = d.bool(forKey: "snowing")
         amount = d.double(forKey: "amount")
@@ -36,6 +40,8 @@ final class Settings: ObservableObject {
         track = d.integer(forKey: "track")
         sceneMode = d.string(forKey: "sceneMode") ?? "auto"
         sound = d.bool(forKey: "sound")
+        language = d.string(forKey: "language") ?? "system"
+        Lang.chosen = Lang(rawValue: language)
     }
 
     var targetScene: SceneID {

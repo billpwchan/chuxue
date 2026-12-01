@@ -233,6 +233,9 @@ final class World {
     var playMode = false
     /// Pointer state from a script instead of the real mouse (offscreen filming).
     var scripted: (cursor: V2, option: Bool, down: Bool)?
+    /// The primary button, read every frame from the script or the hardware, so a press that
+    /// outlives the overlay taking the mouse still ends.
+    private(set) var pointerDown = false
     private var optionSince: Double = -1
     var fade: Float = 0
     var minX: Float = 0, maxX: Float = 1920, minY: Float = 0, maxY: Float = 1080
@@ -333,6 +336,7 @@ final class World {
         updatePuffs(dt)
         cast.update(dt)
         fireworks.senkoTick(dt, pointer: cursor, held: playMode && scene == .fireworks)
+        fireworks.handTick(dt, pointer: cursor, play: playMode && scene == .fireworks, down: pointerDown)
         newYear.active = scene == .lunarNewYear && settings.snowing
         newYear.lanternNight = SceneID.isLanternFestival(Date()) || ProcessInfo.processInfo.environment["CHUXUE_LANTERN"] != nil
         newYear.update(dt, pointer: cursor, held: playMode && scene == .lunarNewYear)
@@ -370,7 +374,9 @@ final class World {
 
     func userClick(at p: V2) {
         clicks += 1
-        if scene == .fireworks || (scene == .countdown && countdown.running) {
+        if scene == .fireworks {
+            // Fireworks.handTick reads the whole press: a tap, a long press or a drawing.
+        } else if scene == .countdown && countdown.running {
             fireworks.launch([.kiku, .botan, .henka, .ring, .kamuro].randomElement()!, to: p, size: rng.r(0.7, 1.0))
         } else if scene == .lunarNewYear {
             newYear.firecrackers(at: p)
@@ -414,6 +420,7 @@ final class World {
         let v = (p - cursor) / max(Float(1.0 / 60), 0.001)
         cursorV += (v - cursorV) * 0.35
         cursor = p
+        pointerDown = scripted?.down ?? (NSEvent.pressedMouseButtons & 1 != 0)
         let flags = scripted.map { $0.option ? NSEvent.ModifierFlags.option : [] }
             ?? NSEvent.modifierFlags.intersection([.option, .command, .control, .shift])
         if flags == .option {
@@ -901,9 +908,9 @@ final class World {
         gLabelsPending.removeAll { now - $0.2 > 1.4 }
         for (text, p, t0) in gLabelsPending {
             let k = (now - t0) / 1.4
-            let a = min(k * 6, 1) * (1 - smoothf((k - 0.5) / 0.5))
-            gLabels.append(LabelDraw(spec: .rounded(text, size: 26), center: p + V2(0, -k * 16), height: 11,
-                                     tint: V4(1, 1, 1, a * 0.92 * fade)))
+            let a = max(0, min(k * 6, 1)) * (1 - smoothf((k - 0.5) / 0.5))
+            gLabels.append(LabelDraw(spec: .rounded(text, size: 48), center: p + V2(0, -k * 14), height: 22,
+                                     tint: V4(1, 0.96, 0.88, a * 0.95 * fade)))
         }
 
         for c in clumps {

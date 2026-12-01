@@ -72,6 +72,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if on { self?.music.play(track: Settings.shared.track) } else { self?.music.stop() }
         }.store(in: &bag)
         s.$volume.sink { [weak self] v in self?.music.setVolume(v) }.store(in: &bag)
+        s.$language.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.statusItem.button?.toolTip = L("初雪", "初雪", "Chuxue")
+                self?.statusItem.button?.setAccessibilityLabel(L("初雪", "初雪", "Chuxue"))
+            }
+        }.store(in: &bag)
         if s.music { music.play(track: s.track) }
 
         // The first launch shows where the controls live: a menu bar icon is easy to miss.

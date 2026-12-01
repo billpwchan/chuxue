@@ -2,12 +2,12 @@ import AppKit
 import SwiftUI
 
 /// The desktop's own hints. The first few times a scene settles in, a quiet pill above the Dock
-/// says what holding ⌥ does there, then what a click adds, and goes once the hand has tried it.
+/// walks through the scene's ⌥ gestures one at a time, each step waiting until the hand has tried it.
 final class Coach {
-    enum Stage { case none, hold, click, flash }
+    enum Stage: Equatable { case none, step(Int), flash }
 
     static let maxShows = 3
-    static let pausedText = L("已暂停 · ⌃⌥⌘S 继续", "已暫停 · ⌃⌥⌘S 繼續", "Paused · ⌃⌥⌘S to resume")
+    static var pausedText = L("已暂停 · ⌃⌥⌘S 继续", "已暫停 · ⌃⌥⌘S 繼續", "Paused · ⌃⌥⌘S to resume")
 
     private let world: World
     private let model = CoachModel()
@@ -20,7 +20,8 @@ final class Coach {
     private var stage = Stage.none
     private var stageAt = 0.0
     private var heldFor = 0.0
-    private var clicksAt = 0
+    private var steps: [SceneGuide.Gesture] = []
+    private var countAt = 0
     private var last = 0.0
     private var flashID = 0
 
@@ -48,15 +49,19 @@ final class Coach {
                   d.integer(forKey: key(current, "shown")) < Coach.maxShows, canPlay(current) else { return }
             shownThisRun.insert(current)
             d.set(d.integer(forKey: key(current, "shown")) + 1, forKey: key(current, "shown"))
-            begin(current.guide.hold != nil ? .hold : .click, now: now)
-        case .hold:
-            heldFor = world.playMode ? heldFor + dt : 0
-            if world.clicks > clicksAt { finish(current) }
-            else if heldFor > 0.9 { begin(.click, now: now) }
-            else if now - stageAt > 12 { hide() }
-        case .click:
-            if world.clicks > clicksAt { finish(current) }
-            else if now - stageAt > 14 { hide() }
+            steps = Coach.steps(current.guide)
+            begin(0, now: now)
+        case .step(let i):
+            let g = steps[i]
+            if g == .hold {
+                heldFor = world.playMode ? heldFor + dt : 0
+                // A click while the first step shows means the hand is already past it.
+                if world.clicks > countAt, let c = steps.firstIndex(of: .click) { next(c + 1, now: now) }
+                else if heldFor > 0.9 { next(i + 1, now: now) }
+            } else if count(g) > countAt {
+                next(i + 1, now: now)
+            }
+            if stage == .step(i) && now - stageAt > (g == .hold ? 12 : 14) { hide() }
         case .flash:
             break
         }
@@ -77,16 +82,35 @@ final class Coach {
 
     // MARK: Steps
 
-    private func begin(_ next: Stage, now: Double) {
+    /// The scene's ⌥ gestures in the order a hand meets them.
+    static func steps(_ g: SceneGuide) -> [SceneGuide.Gesture] {
+        (g.hold != nil ? [.hold] : []) + [.click] + g.more.map(\.gesture).filter { $0 == .press || $0 == .stroke }
+    }
+
+    private func next(_ i: Int, now: Double) {
+        guard let scene else { return }
+        if i >= steps.count { finish(scene) } else { begin(i, now: now) }
+    }
+
+    private func begin(_ i: Int, now: Double) {
         guard let scene else { return }
         let first = stage == .none
-        stage = next
+        stage = .step(i)
         stageAt = now
         heldFor = 0
-        clicksAt = world.clicks
-        withAnimation(.easeInOut(duration: 0.3)) { model.show(scene, stage: next) }
-        log?("\(scene.rawValue) \(next): \(model.lead) ⌥ \(model.trail) · \(model.text)")
+        countAt = steps[i] == .hold ? world.clicks : count(steps[i])
+        withAnimation(.easeInOut(duration: 0.3)) { model.show(scene, gesture: steps[i], index: i, total: steps.count) }
+        log?("\(scene.rawValue) \(i + 1)/\(steps.count): \(model.lead) ⌥ \(model.trail) · \(model.text)")
         if first { present() }
+    }
+
+    private func count(_ g: SceneGuide.Gesture) -> Int {
+        switch g {
+        case .click: world.clicks
+        case .press: world.fireworks.byHand.charged
+        case .stroke: world.fireworks.byHand.drawn
+        default: 0
+        }
     }
 
     private func finish(_ id: SceneID) {
@@ -130,24 +154,28 @@ final class CoachModel: ObservableObject {
     @Published var keyed = false
     @Published var trail = ""
     @Published var text = ""
+    @Published var index = 0
+    @Published var total = 0
     @Published var version = 0
 
-    func show(_ id: SceneID, stage: Coach.Stage) {
+    func show(_ id: SceneID, gesture: SceneGuide.Gesture, index: Int, total: Int) {
         let g = id.guide
         keyed = true
         lead = L("按住", "按住", "Hold")
-        if stage == .hold, let hold = g.hold {
-            trail = ""
-            text = hold
-        } else {
-            trail = L("点一下", "點一下", "and click")
-            text = g.click
+        switch gesture {
+        case .hold: trail = ""; text = g.hold ?? ""
+        case .press: trail = L("长按", "長按", "and press"); text = g.more.first { $0.gesture == .press }?.text ?? ""
+        case .stroke: trail = L("拖动", "拖動", "and drag"); text = g.more.first { $0.gesture == .stroke }?.text ?? ""
+        default: trail = L("点一下", "點一下", "and click"); text = g.click
         }
+        self.index = index
+        self.total = total
         version += 1
     }
 
     func flash(_ line: String) {
         keyed = false
+        total = 0
         lead = ""
         trail = ""
         text = line
@@ -171,6 +199,15 @@ struct CoachView: View {
                     Capsule().fill(.white.opacity(0.22)).frame(width: 1, height: 13).padding(.horizontal, 3)
                 }
                 Text(model.text).foregroundStyle(.white)
+                if model.total > 2 {
+                    // Where this hint sits in the scene's run of gestures.
+                    HStack(spacing: 4) {
+                        ForEach(0..<model.total, id: \.self) { j in
+                            Circle().fill(.white.opacity(j == model.index ? 0.9 : j < model.index ? 0.45 : 0.18)).frame(width: 4, height: 4)
+                        }
+                    }
+                    .padding(.leading, 6)
+                }
             }
             .font(.system(size: 13, weight: .medium))
             .lineLimit(1)

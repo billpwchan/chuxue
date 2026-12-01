@@ -49,11 +49,16 @@ struct GlobalGeometry {
     static var primaryHeight: CGFloat = 1080
 }
 
-/// UI language: the bundle's best match when running as the app, the system's first choice otherwise.
-enum Lang {
+/// UI language: the one picked in the panel, else the bundle's best match when running as the app,
+/// else the system's first choice.
+enum Lang: String {
     case hans, hant, en
 
-    static let current: Lang = {
+    /// Set from Settings.language; nil follows the system.
+    static var chosen: Lang?
+    static var current: Lang { chosen ?? system }
+
+    static let system: Lang = {
         let bundled = Bundle.main.localizations.contains("zh-Hans")
         let id = (bundled ? Bundle.main.preferredLocalizations.first : Locale.preferredLanguages.first) ?? "en"
         if id.hasPrefix("zh-Hant") || id.hasPrefix("zh-HK") || id.hasPrefix("zh-TW") || id.hasPrefix("zh-MO") { return .hant }

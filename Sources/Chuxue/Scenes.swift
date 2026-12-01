@@ -106,7 +106,8 @@ enum SceneID: String, CaseIterable, Identifiable {
 
 /// What each scene offers the hand, in the words the panel and the desktop hints use.
 struct SceneGuide {
-    enum Gesture { case hold, click, drag, rest, calendar }
+    /// `press` and `stroke` are mouse gestures made while ⌥ is held, like `click`.
+    enum Gesture { case hold, click, press, stroke, drag, rest, calendar }
     struct Tip { let gesture: Gesture; let text: String }
 
     /// When the calendar brings the scene on its own.
@@ -166,9 +167,13 @@ extension SceneID {
                               more: [], residents: L("喜鹊", "喜鵲", "Magpies"))
         case .fireworks:
             return SceneGuide(when: L("7 月下旬至 8 月", "7 月下旬至 8 月", "Late July to August"),
-                              hold: L("点一根线香花火", "點一根線香花火", "Light a sparkler"),
+                              hold: L("点一根线香花火，手稳住别晃", "點一根線香花火，手穩住別晃", "Light a sparkler and keep it steady"),
                               click: L("放一发烟花", "放一發煙花", "Launch a shell"),
-                              more: [], residents: L("浴衣小孩", "浴衣小孩", "Kids in yukata"))
+                              more: [
+                                  .init(gesture: .press, text: L("蓄力，蓄满是一发尺玉", "蓄力，蓄滿是一發尺玉", "Charge it; a full charge is the big one")),
+                                  .init(gesture: .stroke, text: L("在天上画个形状，烟花照着开", "在天上畫個形狀，煙花照著開", "Draw a shape; the shell opens in it")),
+                              ],
+                              residents: L("浴衣小孩", "浴衣小孩", "Kids in yukata"))
         case .midAutumn:
             return SceneGuide(when: L("农历八月十五前后", "農曆八月十五前後", "Around the 15th of the 8th lunar month"),
                               hold: L("提一盏兔子灯", "提一盞兔子燈", "Carry a rabbit lantern"),

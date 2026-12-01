@@ -160,7 +160,9 @@ struct PanelView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                 Spacer()
+                LanguageMenu(s: s)
                 Button(L("退出", "結束", "Quit"), action: actions.quit)
+                    .padding(.leading, 12)
                     .buttonStyle(.plain)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
@@ -173,6 +175,43 @@ struct PanelView: View {
     private func pick(_ id: SceneID) {
         if !(following && id == today) { s.sceneMode = id.rawValue }
         if !s.snowing { s.snowing = true }
+    }
+}
+
+/// The UI language, each named in itself; the first follows the system.
+private struct LanguageMenu: View {
+    @ObservedObject var s: Settings
+
+    private static let choices: [(id: String, name: String)] = [("hans", "简体中文"), ("hant", "繁體中文"), ("en", "English")]
+
+    private var title: String {
+        Self.choices.first { $0.id == s.language }?.name ?? L("跟随系统", "跟隨系統", "System language")
+    }
+
+    var body: some View {
+        Menu {
+            Button { s.language = "system" } label: {
+                if s.language == "system" { Image(systemName: "checkmark") }
+                Text(L("跟随系统", "跟隨系統", "System language"))
+            }
+            Divider()
+            ForEach(Self.choices, id: \.id) { c in
+                Button { s.language = c.id } label: {
+                    if s.language == c.id { Image(systemName: "checkmark") }
+                    Text(c.name)
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "globe").font(.system(size: 11))
+                Text(title).font(.system(size: 12))
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .foregroundStyle(.secondary)
+        .help(L("界面语言", "介面語言", "Language"))
     }
 }
 
@@ -280,6 +319,8 @@ private struct TipRow: View {
         switch tip.gesture {
         case .hold: KeyMark(word: L("按住", "按住", "hold"))
         case .click: KeyMark(word: L("点一下", "點一下", "click"))
+        case .press: KeyMark(word: L("长按", "長按", "press"))
+        case .stroke: KeyMark(word: L("拖动", "拖動", "drag"))
         case .drag: SymbolMark(symbol: "hand.draw", word: L("拖动", "拖動", "drag"))
         case .rest: SymbolMark(symbol: "cursorarrow", word: L("停留", "停留", "linger"))
         case .calendar: SymbolMark(symbol: "calendar", word: L("日期", "日期", "date"))
@@ -447,9 +488,12 @@ enum PanelShot {
         s.sceneMode = "auto"
         shoot(AnyView(PanelView(actions: .none)), background: panelBG, to: "\(dir)/panel_auto.png")
         let model = CoachModel()
-        for (id, stage) in [(SceneID.qixi, Coach.Stage.hold), (.qixi, .click), (.snow, .click), (.lunarNewYear, .hold)] {
-            model.show(id, stage: stage)
-            shoot(AnyView(CoachView(model: model, solid: true)), background: .clear, to: "\(dir)/coach_\(id.rawValue)_\(stage).png", size: CoachPanel.size)
+        for id in [SceneID.fireworks, .qixi, .snow] {
+            let steps = Coach.steps(id.guide)
+            for (i, g) in steps.enumerated() {
+                model.show(id, gesture: g, index: i, total: steps.count)
+                shoot(AnyView(CoachView(model: model, solid: true)), background: .clear, to: "\(dir)/coach_\(id.rawValue)_\(i + 1).png", size: CoachPanel.size)
+            }
         }
         model.flash(Coach.pausedText)
         shoot(AnyView(CoachView(model: model, solid: true)), background: .clear, to: "\(dir)/coach_paused.png", size: CoachPanel.size)

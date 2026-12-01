@@ -73,8 +73,12 @@ enum Film {
             coach = Coach(world: world)
             coach?.log = { [unowned world] line in print(String(format: "coach %6.2f", world.time), line) }
         }
+        var wasDown = false
         func step() {
             world.scripted = (cur, option, down)
+            // A press in play mode reaches the world the way Controller.mouseDown sends it.
+            if down && !wasDown && world.playMode { world.userClick(at: cur) }
+            wasDown = down
             t += 1 / fps
             world.advance(to: t)
             coach?.tick(now: t)
@@ -294,24 +298,50 @@ enum Film {
                 option = false
                 hold(2)
             } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil {
-                // The hand: a sparkler held in the open sky, then a few shells of your own.
+                if ProcessInfo.processInfo.environment["CHUXUE_FW_SENKO"] != nil {
+                    // One sparkler all the way down, carried gently across the sky halfway through.
+                    hold(1)
+                    move(to: { V2(700, 300) }, 1.0, arc: 20)
+                    option = true
+                    hold(9, stills: [8: "long_08"])
+                    move(to: { V2(900, 260) }, 1.2, arc: 30)
+                    hold(15, stills: [0.5: "long_moved", 11: "long_21", 12.4: "long_done", 13.4: "long_out"])
+                    option = false
+                    hold(1)
+                    sink.closeFile(); ffmpeg.waitUntilExit(); exit(0)
+                }
+                // The hand: a sparkler held steady, then shaken loose; a tap, a full charge, a drawn heart.
                 hold(2)
                 move(to: { V2(820, 300) }, 1.2, arc: 30)
                 option = true
-                hold(4, stills: [2: "senko_02", 3.5: "senko_035"])
-                move(to: { V2(760, 330) }, 2.0, arc: 20)
-                hold(12, stills: [1: "senko_07", 5: "senko_11", 11: "senko_17"])
-                option = false
-                hold(1.5, stills: [0.15: "senko_drop"])
-                option = true
-                hold(0.3)
-                for q in [V2(300, 200), V2(640, 160), V2(980, 220)] {
-                    move(to: { q }, 0.6, arc: 10)
-                    world.userClick(at: q)
-                    hold(0.4)
+                hold(6, stills: [1.5: "sk1", 2: "senko_a", 3: "sk3", 4: "sk4", 5: "senko_b"])
+                move(to: { V2(1020, 260) }, 0.12)
+                move(to: { V2(860, 330) }, 0.12)
+                hold(1.2, stills: [0.3: "senko_shake"])
+                for q in [V2(300, 200), V2(980, 180)] {
+                    move(to: { q }, 0.5, arc: 10)
+                    down = true; hold(0.08); down = false
+                    hold(0.5)
                 }
+                move(to: { V2(560, 250) }, 0.8, arc: 10)
+                down = true
+                hold(2.6, stills: [0.8: "charge_a", 2.4: "charge_b"])
+                down = false
+                hold(6.5, stills: [1.2: "shaku_rise", 2.55: "shaku_a", 3.2: "shaku_b", 4.4: "shaku_c"])
+                // A heart, drawn the way a hand draws one: down the left lobe, round, up the right.
+                let hc = V2(880, 250), hr: Float = 9
+                let heart = (0...70).map { i -> V2 in
+                    let t = Float(i) / 70 * 6.2832
+                    return hc + V2(16 * pow(sin(t), 3), -(13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t))) * hr * 0.6
+                        + V2(sin(Float(i) * 0.7) * 1.5, cos(Float(i) * 0.5) * 1.5)
+                }
+                move(to: { heart[0] }, 0.6, arc: 10)
+                down = true
+                for (j, q) in heart.enumerated() { move(to: { q }, 0.022); if j == 40 { render(still: "draw_a") } }
+                down = false
+                hold(5, stills: [0.6: "draw_b", 1.5: "shape_a", 2.1: "shape_b", 3.4: "shape_c"])
                 option = false
-                hold(5, stills: [1.5: "mine_a", 2.5: "mine_b"])
+                hold(2)
             } else {
                 hold(secs, stills: stills)
             }

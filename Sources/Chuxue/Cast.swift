@@ -1414,11 +1414,17 @@ extension Cast {
         }
     }
 
-    /// A big shell: the kids cheer, each a beat apart.
-    func cheer() {
-        for m in men where m.species == .yukata && m.standing && m.act != .senko {
-            m.cheerAt = clock + rng.r(0.15, 0.55)
-        }
+    /// A big shell: the kids cheer, each a beat apart, and one of them calls out.
+    func cheer(call: String? = nil) {
+        let kids = men.filter { $0.species == .yukata && $0.standing && $0.act != .senko }
+        for m in kids { m.cheerAt = clock + rng.r(0.15, 0.55) }
+        if let call { self.call(call) }
+    }
+
+    /// One kid says something, a beat after whatever caused it.
+    func call(_ text: String, delay: Double = 0.35) {
+        guard let m = men.filter({ $0.species == .yukata && $0.standing }).randomElement() else { return }
+        world.gLabelsPending.append((text, m.headCenter + V2(0, -26 * m.S), world.time.f + Float(delay)))
     }
 
     fileprivate func kidSenko(_ m: Snowman, _ dt: Float) {
@@ -1443,6 +1449,8 @@ extension Cast {
         var focus: V2?
         if m.act == .senko { focus = m.kidHand(-m.side) + V2(0, 8 * m.S) }
         else if let w = m.watching { focus = w }
+        else if let h = fw.hand { focus = h.drawing ? h.head : h.start }
+        else if let r = fw.climbing { focus = r }
         else if let s = fw.senko, !s.gone { focus = s.ball }
         else if fw.clock - fw.lastBurst.t < 3.5 { focus = fw.lastBurst.p }
         if let f = focus, simd_distance(world.cursor, m.headCenter) > 190 || m.watching != nil {
@@ -1622,7 +1630,7 @@ extension Cast {
     }
 
     /// The scroll a lion unrolls after 采青.
-    static let wishes = L("恭喜发财", "恭喜發財", "恭喜發財")
+    static var wishes: String { L("恭喜发财", "恭喜發財", "恭喜發財") }
 
     fileprivate func emitScroll(_ m: Snowman, front: inout [SpriteGPU], fade: Float) {
         guard m.act == .chew else { return }
@@ -2077,7 +2085,7 @@ extension Cast {
 // MARK: - Tree frogs
 
 extension Cast {
-    static let ribbit = L("呱", "呱", "ribbit")
+    static var ribbit: String { L("呱", "呱", "ribbit") }
 
     fileprivate func directFrogs(_ dt: Float) {
         let frogs = men.filter { $0.species == .frog }
