@@ -7,7 +7,7 @@ struct SpriteGPU { var a: V4; var b: V4; var c: V4 }
 struct PileGPU { var p0: V4; var p1: V4; var p2: V4 }
 struct FigureGPU { var f0: V4; var f1: V4; var f2: V4; var f3: V4; var f4: V4; var f5: V4; var f6: V4; var f7: V4 = .zero }
 
-enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7, smoke = 8, beam = 9, veil = 10, lantern = 11, skyLantern = 12, cracker = 13, qing = 14, scroll = 15, moon = 16, rabbitLantern = 17, mortar = 18, mooncake = 19, sprig = 20, drop = 21, teru = 22, umbrella = 23 }
+enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7, smoke = 8, beam = 9, veil = 10, lantern = 11, skyLantern = 12, cracker = 13, qing = 14, scroll = 15, moon = 16, rabbitLantern = 17, mortar = 18, mooncake = 19, sprig = 20, drop = 21, teru = 22, umbrella = 23, acorn = 24, rake = 25, pumpkin = 26, bat = 27 }
 
 @inline(__always) func sprite(_ k: SK, _ p: V2, r: Float, a: Float, rot: Float = 0, seed: Float = 0,
                               w: Float = 0, c: V4 = V4(1, 1, 1, 0)) -> SpriteGPU {
@@ -258,6 +258,7 @@ final class World {
     lazy var midAutumn = MidAutumn(world: self)
     lazy var sakura = Sakura(world: self)
     lazy var rain = Rain(world: self)
+    lazy var autumn = Autumn(world: self)
     var sound: Sfx?
     private(set) var scene: SceneID = Settings.shared.targetScene
     private var switching = false
@@ -337,6 +338,9 @@ final class World {
         sakura.update(dt, pointer: cursor, held: playMode && scene == .sakura)
         rain.active = scene == .rain && settings.snowing
         rain.update(dt, pointer: cursor, held: playMode && scene == .rain)
+        autumn.active = scene == .autumn && settings.snowing
+        autumn.halloween = SceneID.isHalloween(Date()) || ProcessInfo.processInfo.environment["CHUXUE_HALLOWEEN"] != nil
+        autumn.update(dt, pointer: cursor, held: playMode && scene == .autumn)
         fireworks.update(dt)
         buildFrame()
     }
@@ -365,6 +369,8 @@ final class World {
             sakura.toss(at: p)
         } else if scene == .rain {
             rain.fireflies(at: p)
+        } else if scene == .autumn {
+            autumn.dropAcorns(at: p)
         } else {
             cast.userThrow(at: p)
         }
@@ -382,6 +388,7 @@ final class World {
         midAutumn.reset()
         sakura.reset()
         rain.reset()
+        autumn.reset()
         gLabelsPending.removeAll()
         cast.reset()
     }
@@ -397,7 +404,7 @@ final class World {
         if flags == .option {
             if optionSince < 0 { optionSince = now }
         } else { optionSince = -1 }
-        let canPlay = scene.hasSnowmen ? settings.snowmen : [.fireworks, .lunarNewYear, .midAutumn, .sakura, .rain].contains(scene)
+        let canPlay = scene.hasSnowmen ? settings.snowmen : [.fireworks, .lunarNewYear, .midAutumn, .sakura, .rain, .autumn].contains(scene)
         playMode = optionSince >= 0 && now - optionSince > 0.12 && canPlay && fade > 0.5
     }
 
@@ -720,9 +727,9 @@ final class World {
             case (.petals, 0): f.size = rng.r(2.2, 3.4); f.fall = rng.r(16, 26); f.alpha = rng.r(0.45, 0.7); f.sway = rng.r(6, 14)
             case (.petals, 1): f.size = rng.r(4.6, 7.6); f.fall = rng.r(26, 44); f.alpha = rng.r(0.9, 1); f.sway = rng.r(14, 30)
             case (.petals, _): f.size = rng.r(13, 20); f.fall = rng.r(60, 90); f.alpha = rng.r(0.45, 0.65); f.sway = rng.r(20, 40)
-            case (.leaves, 0): f.size = rng.r(3.4, 5.2); f.fall = rng.r(20, 32); f.alpha = rng.r(0.5, 0.75); f.sway = rng.r(6, 14)
-            case (.leaves, 1): f.size = rng.r(8, 13); f.fall = rng.r(34, 58); f.alpha = 1; f.sway = rng.r(16, 34)
-            case (.leaves, _): f.size = rng.r(20, 28); f.fall = rng.r(70, 110); f.alpha = rng.r(0.5, 0.7); f.sway = rng.r(24, 44)
+            case (.leaves, 0): f.size = rng.r(5, 7.5); f.fall = rng.r(20, 32); f.alpha = rng.r(0.5, 0.75); f.sway = rng.r(6, 14)
+            case (.leaves, 1): f.size = rng.r(11, 16); f.fall = rng.r(34, 58); f.alpha = 1; f.sway = rng.r(16, 34)
+            case (.leaves, _): f.size = rng.r(26, 36); f.fall = rng.r(70, 110); f.alpha = rng.r(0.5, 0.7); f.sway = rng.r(24, 44)
             case (_, 0): f.size = rng.r(1.6, 2.4); f.fall = rng.r(12, 20); f.alpha = rng.r(0.45, 0.7); f.sway = rng.r(4, 9)
             default: f.size = rng.r(2.8, 4.2); f.fall = rng.r(18, 32); f.alpha = rng.r(0.85, 1); f.sway = rng.r(8, 18)
             }
@@ -870,6 +877,7 @@ final class World {
         midAutumn.emit(sky: &gSky, front: &gFront, glass: &gGlass, fade: fade)
         sakura.emit(glass: &gGlass, fade: fade)
         rain.emit(sky: &gSky, front: &gFront, glass: &gGlass, fade: fade)
+        autumn.emit(sky: &gSky, front: &gFront, glass: &gGlass, fade: fade)
         if settings.lights && scene.hasLights, let d = dockSurf { emitLights(d) }
         cast.emit(back: &gBack, figures: &gFigures, front: &gFront, glass: &gGlass)
         let now = time.f

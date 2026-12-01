@@ -191,6 +191,27 @@ enum Film {
                 option = false
                 move(to: { V2(1180, 380) }, 0.8, arc: 10)
                 hold(5, stills: [0.6: "pop_a", 4.5: "pop_b"])
+            } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .autumn {
+                // Leaves; acorns dropped for the squirrels; the rake gathers a heap; somebody dives in.
+                hold(4, stills: [1.5: "au_a", 3.8: "au_b"])
+                let dy = world.stage?.y ?? 720
+                move(to: { V2(560, dy - 90) }, 0.9, arc: 20)
+                option = true
+                hold(0.2)
+                world.userClick(at: V2(560, dy - 90))
+                option = false
+                move(to: { V2(900, 420) }, 0.8, arc: 10)
+                hold(8, stills: [0.6: "ac_a", 1.6: "ac_b", 3: "ac_c", 5: "ac_d", 7.5: "ac_e"])
+                move(to: { V2(300, dy - 3) }, 1.0, arc: 30)
+                option = true
+                hold(0.3)
+                move(to: { V2(470, dy - 3) }, 1.6)
+                hold(0.05, stills: [0: "rake_a"])
+                move(to: { V2(640, dy - 3) }, 1.6)
+                hold(0.4, stills: [0.2: "rake_b"])
+                option = false
+                move(to: { V2(760, 380) }, 0.8, arc: 10)
+                hold(8, stills: [0.8: "dive_a", 1.6: "dive_b", 2.2: "dive_c", 2.6: "dive_d", 3.2: "dive_e", 5: "dive_f"])
             } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .rain {
                 // Rain; the pointer rests over a frog; an umbrella held over the Dock; fireflies let go.
                 hold(5, stills: [2: "rain_a", 4.5: "rain_b"])

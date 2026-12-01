@@ -169,6 +169,8 @@ float4 moonF(SpOut in, float aa, float time, texture2d<float> tex) {
         lum = 0.22 + 0.86 * lum;
         // Maria stay a cool grey; the bright highlands take the harvest moon's warmth
         c = lum * mix(float3(0.9, 0.88, 0.86), float3(1.03, 0.95, 0.8), smoothstep(0.4, 1.0, lum));
+        // A low moon (b.w) through more air: amber
+        c = mix(c, c * float3(1.12, 0.78, 0.5), in.b.w * 0.85);
         over(acc, saturate(c), cover(d, aa));
     }
     return acc * in.a.w;

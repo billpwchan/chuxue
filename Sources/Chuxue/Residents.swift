@@ -3,7 +3,7 @@ import Foundation
 /// Who lives on the Dock. Every species walks, hops, gets picked up and flung the same way;
 /// they differ in how they look and in what they do when left alone.
 enum Species: Int {
-    case snowman = 0, yukata = 1, lion = 2, rabbit = 3, mejiro = 4, frog = 5
+    case snowman = 0, yukata = 1, lion = 2, rabbit = 3, mejiro = 4, frog = 5, squirrel = 6
 }
 
 extension SceneID {
@@ -15,6 +15,7 @@ extension SceneID {
         case .midAutumn: return .rabbit
         case .sakura: return .mejiro
         case .rain: return .frog
+        case .autumn: return .squirrel
         default: return nil
         }
     }
@@ -768,6 +769,159 @@ float4 drawFrog(Figure F, float2 p, float aa, float time) {
     return acc;
 }
 
+constant float3 squirrelFur[2] = { float3(0.62, 0.36, 0.19), float3(0.52, 0.42, 0.34) };
+
+float sminK(float a, float b, float k) {
+    float h = saturate(0.5 + 0.5 * (b - a) / k);
+    return mix(b, a, h) - k * h * (1.0 - h);
+}
+
+float4 squirrelEar(float2 p, float2 base, float2 tip, float w, float3 col, float3 tuft, float aa) {
+    float4 acc = float4(0);
+    float hb;
+    float d = sdSeg(p, base, tip, hb) - w * (1.0 - hb * 0.8);
+    over(acc, col, cover(d, aa));
+    float2 dir = normalize(tip - base);
+    float2 tq = p - tip - dir * w * 0.35;
+    float2 tq2 = float2(dot(tq, float2(dir.y, -dir.x)), dot(tq, dir));
+    over(acc, tuft, cover(length(tq2 / float2(0.7, 1.4)) - w * 0.7, aa) * 0.92);
+    return acc;
+}
+
+// A Japanese squirrel: chestnut back, cream belly, tufted ears, the great plume of a tail.
+// up 0 = on all fours, 1 = sat up on its haunches; stretch = a bound drawn out.
+float4 drawSquirrel(Figure F, float2 p, float aa, float time) {
+    float sy = F.f[1].y, headDx = F.f[1].w;
+    float headDy = F.f[2].x, flick = F.f[2].y, up = saturate(F.f[2].z), blink = F.f[2].w;
+    float2 look = F.f[3].xy;
+    float stretch = F.f[3].z, s = F.f[3].w;
+    int pal = clamp(int(F.f[4].x + 0.5), 0, 1);
+    float hat = F.f[4].z;
+    float seed = F.f[5].x, cheek = F.f[5].y, squint = F.f[5].z, wake = F.f[5].w;
+    float R = F.f[6].x, Hr = F.f[6].y, prop = F.f[6].z, nib = F.f[6].w;
+    float3 fur = squirrelFur[pal];
+    float3 cream = float3(0.97, 0.93, 0.85);
+    float4 acc = float4(0);
+    float hb;
+    float2 hip = mix(float2(-s * 0.55 * R, 0.6 * R), float2(-s * 0.22 * R, 0.6 * R * sy), up);
+    float2 tc = mix(float2(s * 0.12 * R, 0.95 * R), float2(s * 0.02 * R, 1.34 * R * sy), up);
+    float2 tr = mix(float2(0.95 * R * (1.0 + 0.22 * stretch), 0.56 * R), float2(0.52 * R, 0.84 * R * sy), up);
+    float2 hc = mix(float2(s * 1.08 * R, 1.3 * R), float2(s * 0.28 * R, 2.3 * R * sy), up) + float2(headDx, headDy);
+
+    // The tail, behind everything: two bends of a plume, lighter at the hair tips
+    float2 b0 = hip + float2(-s * 0.45 * R, -0.1 * R);
+    float2 b1 = b0 + mix(float2(-s * 1.3 * R, 0.5 * R), float2(-s * 0.95 * R, 0.55 * R), up);
+    float2 b2 = b0 + mix(float2(-s * 1.9 * R, 1.6 * R), float2(-s * 0.3 * R, 2.3 * R), up);
+    float2 b3 = b0 + mix(float2(-s * 1.7 * R, 2.6 * R), float2(-s * 0.8 * R, 3.2 * R), up);
+    float2 b4 = b0 + mix(float2(-s * 0.95 * R, 2.8 * R), float2(-s * 0.05 * R, 3.4 * R), up);
+    float st = saturate(stretch);
+    b2 = mix(b2, b0 + float2(-s * 2.3 * R, 0.9 * R), st);
+    b3 = mix(b3, b0 + float2(-s * 2.9 * R, 1.6 * R), st);
+    b4 = mix(b4, b0 + float2(-s * 2.8 * R, 2.3 * R), st);
+    b3.x += s * flick * 0.45 * R;
+    b4 += float2(s * flick * 0.85 * R, -abs(flick) * 0.25 * R);
+    float td = 1e5;
+    for (int i = 0; i <= 16; i++) {
+        float t = float(i) / 16.0;
+        float u = i <= 8 ? t * 2.0 : t * 2.0 - 1.0;
+        float2 c = i <= 8 ? (1.0 - u) * (1.0 - u) * b0 + 2.0 * (1.0 - u) * u * b1 + u * u * b2
+                          : (1.0 - u) * (1.0 - u) * b2 + 2.0 * (1.0 - u) * u * b3 + u * u * b4;
+        float r = R * (0.2 + 0.46 * sin(min(t * 1.5, 1.0) * 1.5708) - 0.1 * t);
+        td = sminK(td, length(p - c) - r, 0.18 * R);
+    }
+    float fl = (vnoise(p * (2.2 / R) + seed) - 0.5) * 0.32 * R + (vnoise(p * (5.0 / R) + seed * 2.0) - 0.5) * 0.14 * R;
+    // Hair tips catch the light at the edge; the plume darkens toward its core
+    float edge = smoothstep(-0.32 * R, 0.0, td + fl);
+    float3 tcol = clayLit(fur * 0.86, clamp((p - b2) / (2.2 * R), -0.9, 0.9));
+    tcol = mix(tcol, fur * 1.12 + 0.04, edge * 0.55);
+    over(acc, tcol, cover(td + fl, aa * 1.25) * mix(1.0, 0.72, edge));
+
+    // Far ear (behind the head)
+    if (hat < 0.5) {
+        float2 eb = hc + float2(s * 0.22 * Hr, 0.68 * Hr);
+        float4 e = squirrelEar(p, eb, eb + float2(s * 0.02 * Hr, 0.6 * Hr), 0.26 * Hr, fur * 0.7, fur * 0.45, aa);
+        acc = e + acc * (1.0 - e.a);
+    }
+    // Far front leg
+    float2 sh = tc + mix(float2(s * 0.55 * R, -0.05 * R), float2(s * 0.3 * R, 0.45 * R), up);
+    float2 paw;
+    float ph = nib * 6.2832;
+    if (prop > 1.5) paw = float2(tc.x + s * 1.0 * R + sin(ph) * 0.25 * R, 0.12 * R + 0.25 * R * max(sin(ph), 0.0));
+    else if (prop > 0.5) paw = hc + float2(s * 0.5 * Hr, -0.85 * Hr + sin(ph) * 0.06 * Hr);
+    else paw = mix(float2(tc.x + s * (0.72 + 0.45 * stretch) * R, 0.1 * R), tc + float2(s * 0.5 * R, 0.2 * R), up);
+    float2 pawB = prop > 1.5 ? float2(tc.x + s * 1.0 * R - sin(ph) * 0.25 * R, 0.12 * R + 0.25 * R * max(-sin(ph), 0.0)) : paw + float2(-s * 0.18 * R, -0.08 * R);
+    over(acc, fur * 0.72, cover(sdSeg(p, sh + float2(-s * 0.1 * R, 0), pawB, hb) - 0.15 * R, aa));
+    // Hind foot
+    float2 fc = float2(hip.x + s * 0.5 * R, 0.15 * R);
+    over(acc, clayLit(fur * 0.88, clamp((p - fc) / float2(0.6 * R, 0.2 * R), -0.9, 0.9)), cover((length((p - fc) / float2(0.58 * R, 0.17 * R)) - 1.0) * 0.17 * R, aa));
+    // Body: haunch and torso as one
+    float2 hq = (p - hip) / float2(0.64 * R, 0.6 * R);
+    float2 tq = (p - tc) / tr;
+    float body = sminK((length(hq) - 1.0) * 0.6 * R, (length(tq) - 1.0) * min(tr.x, tr.y), 0.3 * R);
+    body = sminK(body, sdSeg(p, tc, hc, hb) - 0.4 * R, 0.2 * R);
+    if (body < aa * 2.0) {
+        float3 bc = clayLit(fur, clamp((p - tc) / (tr * 1.25), -0.95, 0.95));
+        float under = smoothstep(-0.05, -0.6, tq.y);
+        float front = smoothstep(0.1, 0.55, tq.x * s) * smoothstep(0.95, -0.1, tq.y);
+        float bel = mix(under, front, up);
+        bc = mix(bc, clayLit(cream, clamp(tq * 0.8, -0.9, 0.9)), bel * 0.95);
+        // the haunch rounds out under the fur
+        bc *= 1.0 + 0.06 * (1.0 - smoothstep(0.4, 1.0, length(hq)));
+        over(acc, bc, cover(body, aa));
+    }
+    // Head, snout and cheeks
+    float2 hq2 = (p - hc) / Hr;
+    float head = (length(hq2 / float2(1.0, 0.92)) - 1.0) * Hr;
+    float2 sc = hc + float2(s * 0.52 * Hr, -0.2 * Hr);
+    head = sminK(head, (length((p - sc) / float2(0.6 * Hr, 0.44 * Hr)) - 1.0) * 0.44 * Hr, 0.25 * Hr);
+    float2 ck = hc + float2(s * 0.22 * Hr, -0.42 * Hr);
+    head = sminK(head, length(p - ck) - (0.3 + 0.26 * cheek) * Hr, 0.2 * Hr);
+    if (head < aa * 2.0) {
+        float3 hcol = clayLit(fur, clamp(hq2 * 0.85, -0.95, 0.95));
+        float muz = smoothstep(0.05, -0.55, hq2.y) * smoothstep(-0.3, 0.5, hq2.x * s);
+        hcol = mix(hcol, clayLit(cream, clamp(hq2, -0.9, 0.9)), muz * 0.9);
+        over(acc, hcol, cover(head, aa));
+    }
+    float2 nc = hc + float2(s * 1.08 * Hr, -0.14 * Hr);
+    over(acc, float3(0.24, 0.14, 0.11), cover(length((p - nc) / float2(1.0, 0.8)) - 0.13 * Hr, aa));
+    float2 mc = hc + float2(s * 0.9 * Hr, -0.42 * Hr);
+    float open = prop > 0.5 && prop < 1.5 ? max(sin(ph * 2.0), 0.0) : 0.0;
+    over(acc, float3(0.3, 0.16, 0.12), cover(length((p - mc) / float2(1.6, 1.0 + open)) - 0.08 * Hr, aa) * 0.8);
+    // Eye with its pale ring
+    float2 ec = hc + float2(s * 0.4 * Hr, 0.16 * Hr);
+    over(acc, cream, cover(length((p - ec) / float2(0.9, 1.0)) - 0.31 * Hr, aa));
+    float er = 0.23 * Hr;
+    float2 eq = (p - ec) / float2(0.9, 1.0);
+    float close = max(max(blink, squint), 1.0 - smoothstep(0.2, 0.7, wake));
+    if (close < 0.55) {
+        over(acc, float3(0.07, 0.05, 0.05), cover(length(eq - look * er * 0.12) - er, aa));
+        over(acc, float3(1.0), cover(length(eq - look * er * 0.12 - float2(-0.32, 0.36) * er) - er * 0.32, aa));
+    } else {
+        float arc = abs(length(eq - float2(0, -er * 0.6)) - er * 0.95) - 0.22;
+        over(acc, float3(0.15, 0.08, 0.06), cover(max(arc, -(eq.y + er * 0.05)), aa));
+    }
+    // Near ear, or a witch's hat
+    if (hat < 0.5) {
+        float2 eb = hc + float2(-s * 0.16 * Hr, 0.7 * Hr);
+        float4 e = squirrelEar(p, eb, eb + float2(-s * 0.12 * Hr, 0.72 * Hr), 0.3 * Hr, fur * 0.95, fur * 0.5, aa);
+        acc = e + acc * (1.0 - e.a);
+    } else {
+        float2 h0 = hc + float2(-s * 0.05 * Hr, 0.8 * Hr);
+        float brim = (length((p - h0) / float2(1.0, 0.22)) - Hr * 1.0) * 0.22;
+        float2 mid = h0 + float2(-s * 0.08 * Hr, 0.85 * Hr);
+        float2 apex = mid + float2(-s * 0.6 * Hr, 0.55 * Hr);
+        float cone = min(sdSeg(p, h0, mid, hb) - mix(0.55, 0.32, hb) * Hr, sdSeg(p, mid, apex, hb) - mix(0.32, 0.05, hb) * Hr);
+        float3 hcol = clayLit(float3(0.2, 0.12, 0.27), clamp((p - mid) / (Hr * 1.2), -0.9, 0.9));
+        over(acc, hcol, cover(min(brim, cone), aa));
+        float band = max(abs(p.y - h0.y - 0.22 * Hr) - 0.11 * Hr, sdSeg(p, h0, mid, hb) - 0.56 * Hr);
+        over(acc, float3(0.98, 0.55, 0.12), cover(band, aa));
+    }
+    // Near front leg and paw
+    over(acc, clayLit(fur * 0.95, float2(s * 0.3, 0.2)), cover(sdSeg(p, sh, paw, hb) - 0.16 * R, aa));
+    over(acc, clayLit(fur * 0.9, float2(s * 0.3, 0.3)), cover(length(p - paw) - 0.18 * R, aa));
+    return acc;
+}
+
 float4 drawResident(Figure F, int species, float2 p, float aa, float time) {
     float4 c = float4(0);
     if (species == 1) c = drawKid(F, p, aa, time);
@@ -775,6 +929,7 @@ float4 drawResident(Figure F, int species, float2 p, float aa, float time) {
     else if (species == 3) c = drawRabbit(F, p, aa, time);
     else if (species == 4) c = drawMejiro(F, p, aa, time);
     else if (species == 5) c = drawFrog(F, p, aa, time);
+    else if (species == 6) c = drawSquirrel(F, p, aa, time);
     // Burst light: what faces the sky takes the colour of the shell.
     float3 L = F.f[7].rgb;
     c.rgb = c.rgb * (1.0 + L * 0.9) + L * 0.06 * c.a;

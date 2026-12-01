@@ -221,9 +221,13 @@ SpOut festiveV(Sprite s, uint vid, constant U& u) {
     else if (k == 21) { lo = float2(-R * 1.4 - 1.0, -R * 2.0 - 1.0); hi = float2(R * 1.4 + 1.0, R * 1.7 + 1.0); }
     else if (k == 22) { lo = float2(-R * 1.6, -2.0); hi = float2(R * 1.6, s.b.w + R * 4.2); }
     else if (k == 23) { lo = float2(-46.0, -72.0); hi = float2(46.0, 6.0); }
+    else if (k == 24) { lo = float2(-R * 1.2 - 1.0, -R * 1.6 - 1.0); hi = float2(R * 1.2 + 1.0, R * 1.4 + 1.0); }
+    else if (k == 25) { lo = float2(-19.0, -82.0); hi = float2(25.0, 3.0); }
+    else if (k == 26) { lo = float2(-R * 1.25, -R * 2.25); hi = float2(R * 1.25, R * 0.3); }
+    else if (k == 27) { lo = float2(-R * 3.1, -R * 2.5); hi = float2(R * 3.1, R * 2.5); }
     else { lo = float2(-R * 1.7, -R - 13.0); hi = float2(R * 1.7, R + 4.0); }
     float2 l = mix(lo, hi, quadV[vid] * 0.5 + 0.5);
-    float ang = (k == 11 || k == 12 || k == 14 || k == 15 || k == 17 || k == 19 || k == 20 || k == 22 || k == 23) ? s.b.y : 0.0;
+    float ang = (k == 11 || k == 12 || k == 14 || k == 15 || k == 17 || k == 19 || k == 20 || k == 22 || k == 23 || k == 24 || k == 25 || k == 27) ? s.b.y : 0.0;
     o.local = l;
     o.pos = float4(toNDC(s.a.xy + festiveRot(l, ang), u), 0, 1);
     return o;
@@ -231,7 +235,7 @@ SpOut festiveV(Sprite s, uint vid, constant U& u) {
 
 float2 festiveWorld(SpOut in) {
     int k = int(in.b.x + 0.5);
-    float ang = (k == 11 || k == 12 || k == 14 || k == 15 || k == 17 || k == 19 || k == 20 || k == 22 || k == 23) ? in.b.y : 0.0;
+    float ang = (k == 11 || k == 12 || k == 14 || k == 15 || k == 17 || k == 19 || k == 20 || k == 22 || k == 23 || k == 24 || k == 25 || k == 27) ? in.b.y : 0.0;
     return in.a.xy + festiveRot(in.local, ang);
 }
 
@@ -387,6 +391,10 @@ float4 festiveF(SpOut in, constant U& u, texture2d<float> moonTex) {
     if (k == 21) return dropF(in, aa);
     if (k == 22) return teruF(in, aa);
     if (k == 23) return umbrellaF(in, aa);
+    if (k == 24) return acornF(in, aa);
+    if (k == 25) return rakeF(in, aa);
+    if (k == 26) return pumpkinF(in, aa);
+    if (k == 27) return batF(in, aa);
     if (k == 11) return lanternF(in, aa, u.time);
     if (k == 12) return skyLanternF(in, aa);
     if (k == 13) return crackerF(in, aa);

@@ -129,6 +129,55 @@ vertex FlakeOut flakeV(uint vid [[vertex_id]], uint iid [[instance_id]],
     return o;
 }
 
+// A Japanese maple leaf, tip along +x, stalk toward -x: seven pointed, finely toothed lobes
+// fanned from the palm, the middle one longest, the lowest pair short.
+float momijiSD(float2 p, float R, float seed, thread float& vein) {
+    float d = length(p) - R * 0.2;
+    vein = 1e5;
+    for (int i = 0; i < 7; i++) {
+        int k = (i + 1) / 2;
+        float sgn = (i % 2 == 0) ? 1.0 : -1.0;
+        float a = sgn * float(k) * 0.76 + (fract(seed * (3.1 + float(i) * 1.7)) - 0.5) * 0.14;
+        float L = R * (k == 0 ? 1.0 : (k == 1 ? 0.92 : (k == 2 ? 0.72 : 0.44)));
+        float2 dir = float2(cos(a), sin(a));
+        float s = dot(p, dir);
+        float perp = abs(p.x * dir.y - p.y * dir.x);
+        float h = saturate(s / L);
+        float w = R * 0.2 * (L / R + 0.3) * pow(1.0 - h, 1.2) * (0.55 + 1.7 * h);
+        w += R * 0.02 * (1.0 - h) * fract(s / (R * 0.1));
+        float di = s < 0.0 ? length(p) - w : (s > L ? length(p - dir * L) : perp - w);
+        d = min(d, di);
+        if (s > 0.0 && s < L * 0.85) vein = min(vein, perp);
+    }
+    float hb;
+    d = min(d, sdSeg(p, float2(-R * 0.1, 0), float2(-R * 0.74, R * 0.05), hb) - R * 0.03 - 0.15);
+    return d;
+}
+
+// A ginkgo fan: wedge from the stalk, wavy outer edge cleft in the middle, fine radial veins.
+float ginkgoSD(float2 p, float R, float seed, thread float& vein) {
+    float2 a = float2(-R * 0.55, 0.0);
+    float2 q = p - a;
+    float r = length(q);
+    float th = atan2(q.y, q.x);
+    float rout = R * 1.3 * (1.0 - 0.035 * (0.5 + 0.5 * cos(th * 26.0 + seed * 9.0)));
+    rout -= R * 0.34 * exp(-th * th / 0.006);
+    rout *= 1.0 - 0.1 * smoothstep(0.75, 1.0, abs(th));
+    float d = max(r - rout, (abs(th) - 1.0) * r);
+    float hb;
+    d = min(d, sdSeg(p, a, a - float2(R * 0.62, R * 0.06), hb) - R * 0.035 - 0.15);
+    vein = abs(fract(th * 9.0) - 0.5) / 9.0 * r;
+    return d;
+}
+
+float3 leafColor(float2 p, float R, float seed, bool ginkgo) {
+    float t = fract(seed * 5.3);
+    if (ginkgo) return mix(float3(0.99, 0.84, 0.26), float3(0.95, 0.68, 0.12), t) * (0.92 + 0.08 * saturate(p.x / R + 0.5));
+    float3 tip = t < 0.4 ? float3(0.76, 0.07, 0.06) : (t < 0.75 ? float3(0.88, 0.17, 0.07) : float3(0.94, 0.4, 0.08));
+    float3 mid = mix(tip, float3(0.96, 0.6, 0.12), t > 0.86 ? 0.85 : 0.3);
+    return mix(mid, tip, smoothstep(0.1, 0.8, length(p) / R));
+}
+
 fragment float4 flakeF(FlakeOut in [[stage_in]], constant U& u [[buffer(1)]], device const float4* occ [[buffer(2)]]) {
     if (in.occ > 0.5 && occluded(in.world, occ, u.occN)) discard_fragment();
     float aa = 0.8 / u.scale;
@@ -206,17 +255,11 @@ fragment float4 flakeF(FlakeOut in [[stage_in]], constant U& u [[buffer(1)]], de
             col = mix(col * 0.82, col, smoothstep(R * 0.15, R * 0.5, length(pq)));
         } else {
             float2 pq = q / float2(1.0, sq);
-            float a = atan2(pq.y, pq.x);
-            float lobes = pow(abs(cos(a * 2.5)), 2.5);
-            float rr = R * (0.5 + 0.5 * lobes) * (1.0 - 0.25 * step(0.0, -pq.x) * smoothstep(0.6, 1.0, abs(sin(a))));
-            dist = (length(pq) - rr) * min(1.0, sq + 0.3);
-            float hb;
-            dist = min(dist, sdSeg(pq, float2(-R * 0.2, 0), float2(-R * 1.05, 0), hb) - 0.25);
-            float t = fract(in.seed * 5.3);
-            col = t < 0.35 ? float3(0.82, 0.15, 0.08) : (t < 0.65 ? float3(0.95, 0.45, 0.1) : (t < 0.88 ? float3(0.96, 0.72, 0.18) : float3(0.55, 0.3, 0.13)));
-            float hb2;
-            float vein = sdSeg(pq, float2(-R * 0.2, 0), float2(R * 0.7, 0), hb2);
-            col *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.35, vein));
+            bool gk = fract(in.seed * 11.3) < 0.3;
+            float vein;
+            dist = (gk ? ginkgoSD(pq, R * 0.85, in.seed, vein) : momijiSD(pq, R, in.seed, vein)) * min(1.0, sq + 0.3);
+            col = leafColor(pq, R, in.seed, gk);
+            col *= 1.0 - 0.2 * (1.0 - smoothstep(0.0, 0.25 + R * 0.03, vein));
         }
         float cv = cover(dist, aa);
         return float4(col * shade * cv, cv) * in.alpha;
@@ -289,6 +332,45 @@ float3 petalHeap(float2 wp, float seed) {
         }
     }
     return col;
+}
+
+// Fallen leaves lying on a ledge, seen from just above: maple and ginkgo at random turns,
+// overlapping, the ones deeper in the heap darker. Each leaf belongs to the heap where its
+// middle lies, so the top edge is the leaves' own outline.
+float4 leafHeap(float2 wp, device const float* H, int off, float n, float r, float x0, float y, float seed) {
+    float2 cs = float2(4.6, 2.0);
+    float2 base = floor(wp / cs);
+    float best = -1.0;
+    float4 out = float4(0);
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            float2 c = base + float2(i, j);
+            float h = hash21(c + seed * 13.0), h2 = hash21(c * 1.7 + 4.1), h3 = hash21(c * 2.3 + 9.7);
+            float2 ctr = (c + 0.5 + (float2(h, h2) - 0.5) * 0.9) * cs;
+            float cx = ctr.x - x0;
+            if (cx < 0.0 || cx > n - 1.0) continue;
+            float hc = hAt(H, off, n, cx);
+            if (hc < 0.35) continue;
+            float bc = y + baseAt(cx, n, r);
+            if (ctr.y < bc - hc - 0.6 || ctr.y > bc + 0.4) continue;
+            float layer = fract(h3 * 7.1 + h * 3.3);
+            if (layer <= best) continue;
+            float R = 3.6 + 1.3 * h2;
+            float2 q = rot2((wp - ctr) / float2(1.0, 0.6), h3 * 6.2831853);
+            bool gk = fract(h * 11.3) < 0.3;
+            float vein;
+            float d = (gk ? ginkgoSD(q, R * 0.85, h, vein) : momijiSD(q, R, h, vein)) * 0.6;
+            if (d > 0.35) continue;
+            best = layer;
+            float3 col = leafColor(q, R, h, gk);
+            col *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.3, vein));
+            float depth = saturate((ctr.y - (bc - hc)) / max(hc, 1.0));
+            col *= mix(1.04, 0.58, depth) * (0.88 + 0.16 * h2);
+            col *= 1.0 - 0.25 * smoothstep(-0.5, 0.0, d);
+            out = float4(col, saturate(0.5 - d / 0.7));
+        }
+    }
+    return out;
 }
 
 fragment float4 pileF(PileOut in [[stage_in]], device const Pile* piles [[buffer(0)]], constant U& u [[buffer(1)]],
@@ -365,6 +447,12 @@ fragment float4 pileF(PileOut in [[stage_in]], device const Pile* piles [[buffer
         c *= mix(1.05, 0.62, smoothstep(0.1, 1.0, v));
         c *= mix(0.9, 1.06, saturate(0.55 + slope * 1.2));
         col = c;
+    }
+    if (mat == 3) {
+        float4 L = leafHeap(in.world, H, off, n, r, x0, y, seed);
+        float la = L.a * alpha * (1.0 - smoothstep(b + 0.6, b + 1.4, py));
+        float ls = sh * (1.0 - la) * alpha;
+        return float4(L.rgb * la, la + ls);
     }
     float a = inside * alpha;
     float sa = sh * (1.0 - inside) * alpha;
@@ -575,6 +663,7 @@ vertex FigOut figV(uint vid [[vertex_id]], uint iid [[instance_id]],
     int species = int(F.f[4].y + 0.5);
     if (hatOnly) { lo = float2(-headR * 2.0, -headR * 1.2); hi = float2(headR * 2.0, headR * 2.6); }
     else if (species == 2) { lo = float2(-40.0, -4.0); hi = float2(40.0, bodyR * 2.0 + headR * 2.2 + 30.0); }
+    else if (species == 6) { lo = float2(-bodyR * 3.8, -2.0); hi = float2(bodyR * 3.8, bodyR * 4.8); }
     else if (species == 5) { lo = float2(-bodyR * 1.9, -bodyR * 1.3); hi = float2(bodyR * 1.9, bodyR * 2.2); lo = min(lo, F.f[6].zw - 3.0); hi = max(hi, F.f[6].zw + 3.0); }
     else { lo = float2(-bodyR - 20.0, -6.0); hi = float2(bodyR + 20.0, bodyR * 2.0 + headR * 3.4 + 12.0); }
     float2 t = quadV[vid] * 0.5 + 0.5;

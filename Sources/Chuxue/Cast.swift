@@ -64,7 +64,7 @@ final class Project {
 }
 
 final class Snowman {
-    enum Act { case rise, idle, walk, scoop, windup, recoil, dizzy, carried, air, offstage, fetchHat, build, wave, sink, senko, qing, chew, pounce, shake, pound, nibble, gaze, binky, fly, perch }
+    enum Act { case rise, idle, walk, scoop, windup, recoil, dizzy, carried, air, offstage, fetchHat, build, wave, sink, senko, qing, chew, pounce, shake, pound, nibble, gaze, binky, fly, perch, forage, cache, dive }
 
     let id: Int
     var x: Float
@@ -167,6 +167,28 @@ final class Snowman {
     var tongueT: Float = -1
     var tongueTgt = V2(0, 0)
     var sheltering = false
+    // Squirrels
+    var up = Spring(1, k: 140, d: 13)
+    var flick: Float = 0
+    var flickV: Float = 0
+    var stretch: Float = 0
+    var cheek: Float = 0
+    var nib: Float = 0
+    var acornId: Int?
+    var nextFlick: Float = 0
+    var nextJerk: Float = 0
+    var lookSnap = V2(0, 0)
+    var caching = false
+    var digX: Float = 0
+    var witch = false
+    /// A squirrel's head, matching drawSquirrel (local, y up).
+    var sqHeadLocal: V2 {
+        let u = clampf(up.x, 0, 1)
+        let a = V2(side * 1.08 * bodyR, 1.3 * bodyR), b = V2(side * 0.28 * bodyR, 2.3 * bodyR * sy)
+        return a + (b - a) * u + V2(headDx.x, headDy.x)
+    }
+    var sqPaws: V2 { world(sqHeadLocal + V2(side * 0.62 * headR, -0.82 * headR)) }
+    var sqMouth: V2 { world(sqHeadLocal + V2(side * 1.08 * headR, -0.5 * headR)) }
     var moonUntil: Float = 0
     /// Where a lion's mouth is, rearing included.
     var lionMouth: V2 { headCenter + V2(-side * rear.x * 15 * 0.15 * S + facing.x * headR * 0.3 * S, headR * S * 0.45 - rear.x * 15 * S) }
@@ -196,7 +218,7 @@ final class Snowman {
     var sy: Float { squash.x }
     var sx: Float { 1 / sqrt(max(squash.x, 0.4)) }
     var bodyCenter: V2 { world(V2(0, bodyR * sy)) }
-    var headCenter: V2 { world(V2(headDx.x, 2 * bodyR * sy + headR * 0.72 + headDy.x)) }
+    var headCenter: V2 { species == .squirrel ? world(sqHeadLocal) : world(V2(headDx.x, 2 * bodyR * sy + headR * 0.72 + headDy.x)) }
     var headTop: V2 { world(V2(headDx.x, 2 * bodyR * sy + headR * 1.6 + headDy.x)) }
     func hand(_ s: Float) -> V2 {
         let ang = s == side ? armF.x : armB.x
@@ -248,7 +270,7 @@ final class Cast {
     var maxPop: Int {
         guard let s = world.stage else { return 0 }
         let n = Int(clampf(Float(s.n) / 280, 2, 6))
-        switch world.scene.species { case .lion: return min(n, 2); case .rabbit, .frog: return min(n, 3); case .mejiro: return min(n + 1, 5); default: return n }
+        switch world.scene.species { case .lion: return min(n, 2); case .rabbit, .frog, .squirrel: return min(n, 3); case .mejiro: return min(n + 1, 5); default: return n }
     }
 
     // MARK: Update
@@ -295,6 +317,8 @@ final class Cast {
         nextPound = 5
     }
     private var nextPound: Float = 5
+    private var nextDive: Float = 0
+    private var nextForage: Float = 8
 
     private let statePath = ProcessInfo.processInfo.environment["CHUXUE_STATE"]
     private var lastDump: Float = 0
@@ -323,6 +347,7 @@ final class Cast {
         if species == .rabbit { br = rng.r(6.8, 7.6); hr = br * rng.r(0.9, 0.98) }
         if species == .mejiro { br = rng.r(5.0, 5.5); hr = br * rng.r(0.7, 0.76) }
         if species == .frog { br = rng.r(7.4, 8.4); hr = br }
+        if species == .squirrel { br = rng.r(5.6, 6.2); hr = br * rng.r(0.6, 0.64) }
         let m = Snowman(id: nextId, x: px, surf: s, bodyR: br, headR: hr, hat: species == .snowman ? hat : rng.i(5), scarf: scarf)
         if species != .snowman {
             let styles = Set(men.map { $0.hat })
@@ -331,6 +356,11 @@ final class Cast {
         m.species = species
         m.fanNext = clock + rng.r(2, 8)
         if species == .frog { m.hat = rng.i(2); m.nextCroak = clock + rng.r(3, 9) }
+        if species == .squirrel {
+            m.hat = men.contains { $0.species == .squirrel && $0.hat == 0 } ? 1 : 0
+            m.witch = !men.contains { $0.species == .squirrel && $0.witch } || rng.chance(0.5)
+            m.nextFlick = clock + rng.r(1, 3)
+        }
         if species == .rabbit {
             let used = Set(men.map { $0.hat })
             m.hat = (0..<3).first { !used.contains($0) } ?? rng.i(3)
@@ -365,6 +395,7 @@ final class Cast {
         if world.scene.species == .rabbit { directRabbits(dt); return }
         if world.scene.species == .mejiro { directBirds(dt); return }
         if world.scene.species == .frog { directFrogs(dt); return }
+        if world.scene.species == .squirrel { directSquirrels(dt); return }
         let idle = men.filter { !$0.busy && $0.standing }
         // Fights
         if clock > nextFight {
@@ -460,7 +491,10 @@ final class Cast {
         case .pounce: lionPounce(m, dt)
         case .shake: lionShake(m, dt)
         case .pound: rabbitPound(m, dt)
-        case .nibble: rabbitNibble(m, dt)
+        case .nibble: if m.species == .squirrel { sqEat(m, dt) } else { rabbitNibble(m, dt) }
+        case .forage: sqForage(m, dt)
+        case .cache: sqCache(m, dt)
+        case .dive: sqDive(m, dt)
         case .gaze: rabbitGaze(m, dt)
         case .binky: rabbitBinky(m, dt)
         case .fly: birdFly(m, dt)
@@ -471,6 +505,7 @@ final class Cast {
         if m.species == .rabbit { rabbitOverlay(m, dt) }
         if m.species == .mejiro { birdOverlay(m, dt) }
         if m.species == .frog { frogOverlay(m, dt) }
+        if m.species == .squirrel { squirrelOverlay(m, dt) }
 
         if m.standing && m.act != .walk && m.act != .build { m.lift = max(m.lift - dt * 40, 0) }
         if m.standing { follow(m) }
@@ -604,6 +639,7 @@ final class Cast {
             if m.species == .rabbit { m.hopH = rng.r(6, 9) * (abs(dx) < 6 ? 0.5 : 1); m.hopDur = 0.34; m.hopTo = m.x + clampf(dx, -hopLen * 1.4, hopLen * 1.4) }
             if m.species == .mejiro { m.hopH = rng.r(1.8, 2.8); m.hopDur = 0.13; m.hopTo = m.x + clampf(dx, -8, 8) }
             if m.species == .frog { m.hopH = rng.r(10, 16) * (abs(dx) < 10 ? 0.5 : 1); m.hopDur = 0.38; m.hopTo = m.x + clampf(dx, -34, 34) }
+            if m.species == .squirrel { m.hopH = rng.r(3.5, 6) * (abs(dx) < 6 ? 0.5 : 1); m.hopDur = 0.21; m.hopTo = m.x + clampf(dx, -24, 24) }
         }
         m.hopT += dt
         let u = m.hopT / m.hopDur
@@ -639,6 +675,8 @@ final class Cast {
         if m.hopT >= m.hopDur {
             m.hopT = -1
             m.rest = rng.r(0.03, 0.12)
+            // Squirrels go in bursts, stopping dead now and then to sit up and look.
+            if m.species == .squirrel { m.rest = rng.chance(0.16) ? rng.r(0.45, 1.1) : rng.r(0, 0.04) }
             // Walked off the edge of a window ledge.
             if let s = m.surf, s.cell(m.x) == nil || s.vis[s.cell(m.x)!] == 0 {
                 fall(m, v: V2(m.side * 60, -60)); return false
@@ -1123,9 +1161,9 @@ final class Cast {
     }
 
     private func lit(_ m: Snowman) -> V4 {
-        guard world.fireworks.active || world.fireworks.senko != nil || world.newYear.active || world.midAutumn.active else { return .zero }
+        guard world.fireworks.active || world.fireworks.senko != nil || world.newYear.active || world.midAutumn.active || world.autumn.halloween else { return .zero }
         // (white-eyes and others take no scene light)
-        let l = world.fireworks.light(at: m.headCenter + V2(0, -30)) + world.newYear.light(at: m.headCenter) + world.midAutumn.light(at: m.headCenter)
+        let l = world.fireworks.light(at: m.headCenter + V2(0, -30)) + world.newYear.light(at: m.headCenter) + world.midAutumn.light(at: m.headCenter) + world.autumn.light(at: m.headCenter)
         return V4(min(l.x, 1.2), min(l.y, 1.2), min(l.z, 1.2), 0)
     }
 
@@ -1225,6 +1263,18 @@ final class Cast {
         }
         for m in men where m.alpha > 0.01 {
             let hatType: Float = (m.hatOn && m.hat > 0) ? Float(m.hat) : 0
+            if m.species == .squirrel {
+                figures.append(FigureGPU(
+                    f0: V4(m.x, m.y, m.S, m.alpha * fade),
+                    f1: V4(m.facing.x, m.squash.x, m.lean.x, m.headDx.x),
+                    f2: V4(m.headDy.x, m.flick, m.up.x, m.blink),
+                    f3: V4(m.look.x, m.look.y, m.stretch, m.side),
+                    f4: V4(Float(m.hat), 6, world.autumn.halloween && m.witch ? 1 : 0, 0),
+                    f5: V4(m.seed, m.cheek, m.squint, m.wake),
+                    f6: V4(m.bodyR, m.headR, m.prop, m.nib),
+                    f7: lit(m)))
+                continue
+            }
             if m.species == .frog {
                 let tl = V2((m.tongueTgt.x - m.x) / m.S, (m.y - m.tongueTgt.y) / m.S)
                 figures.append(FigureGPU(
@@ -2050,6 +2100,301 @@ extension Cast {
             m.timer = max(m.timer, 1)
             m.squint = max(m.squint, 0.5)
             if let c = world.rain.canopy { m.look += (V2(0, 1) - m.look) * min(dt * 3, 1); _ = c }
+        }
+    }
+}
+
+
+// MARK: - Squirrels
+
+extension Cast {
+    fileprivate func directSquirrels(_ dt: Float) {
+        let au = world.autumn
+        let sq = men.filter { $0.species == .squirrel }
+        let free = sq.filter { $0.standing && [.idle, .walk].contains($0.act) && $0.acornId == nil }
+        // An acorn on the ground: the nearest squirrel races for it; the others stop and flick.
+        for a in au.acorns where a.surf != nil && !a.held && !a.buried && !sq.contains(where: { $0.acornId == a.id }) {
+            let cands = sq.filter { $0.standing && $0.surf === a.surf && $0.acornId == nil && [.idle, .walk, .forage].contains($0.act) }
+            if let m = cands.min(by: { abs($0.x - a.p.x) < abs($1.x - a.p.x) }) {
+                m.acornId = a.id; m.act = .nibble; m.t = 0; m.hopT = -1; m.poundT = -1; m.caching = false; m.prop = 0
+                for o in sq where o !== m { o.flickV += 10 * o.side }
+            }
+        }
+        // Leaves raked into a heap: somebody dives in.
+        if clock > nextDive {
+            nextDive = clock + 0.5
+            if let (s, x) = au.raked(), let m = free.filter({ $0.surf === s && abs($0.x - x) < 500 }).min(by: { abs($0.x - x) < abs($1.x - x) }) {
+                nextDive = clock + rng.r(7, 11)
+                m.digX = x; m.act = .dive; m.t = 0; m.hopT = -1; m.poundT = -1; m.timer = -1
+                au.heap = nil
+            }
+        }
+        // Foraging in the leaves now and then
+        if clock > nextForage {
+            nextForage = clock + rng.r(7, 14)
+            if let m = free.filter({ $0.act == .idle }).randomElement(), let x = leafySpot(m) {
+                m.digX = x; m.act = .forage; m.t = 0; m.hopT = -1; m.poundT = -1
+            }
+        }
+        // The rake coming close: out of its way.
+        if let r = au.rake {
+            for m in sq where m.standing && abs(m.x - r.p.x) < 46 && abs(m.groundY - r.p.y) < 50
+                && ([.idle, .forage].contains(m.act) || (m.act == .walk && m.t > 0.8)) {
+                sqFlee(m, from: r.p.x)
+            }
+        }
+        // The pointer resting close by: sit up tall and stare at it.
+        let c = world.cursor
+        let near = free.filter { $0.act == .idle && simd_distance($0.headCenter, c) < 110 }
+        if !near.isEmpty && simd_length(world.cursorV) < 40 && !world.playMode { still += dt } else { still = 0 }
+        if still > 0.5 { for m in near { m.timer = max(m.timer, 1); m.sniffUntil = clock + 0.4 } }
+    }
+
+    fileprivate func squirrelOverlay(_ m: Snowman, _ dt: Float) {
+        if m.act == .wave { sqFlee(m, from: world.cursor.x) }
+        var upT: Float = 1
+        switch m.act {
+        case .walk: upT = (m.hopT < 0 && m.rest > 0.25) ? 1 : 0
+        case .forage, .cache: upT = m.poundT >= 0 ? 0.15 : 0
+        case .dive: upT = m.timer > 0 ? 1 : 0
+        case .nibble: upT = m.poundT >= 0.3 ? (m.caching ? 0.2 : 1) : 0
+        case .air, .carried: upT = 0.3
+        default: upT = 1
+        }
+        m.up.target = upT
+        m.up.step(dt)
+        // Drawn out through a bound, bunched on landing
+        if m.hopT >= 0 {
+            let u = m.hopT / m.hopDur
+            m.stretch = u < 0.2 ? -0.35 * u / 0.2 : (u < 0.84 ? sin((u - 0.2) / 0.64 * .pi) : -0.3)
+        } else if m.act != .dive { m.stretch += -m.stretch * min(dt * 10, 1) }
+        // The tail: a damped spring, flicked now and then
+        m.flickV += (-m.flick * 110 - m.flickV * 7) * dt
+        m.flick += m.flickV * dt
+        if m.standing && clock > m.nextFlick {
+            m.nextFlick = clock + (m.act == .idle ? rng.r(1.5, 5) : rng.r(3, 7))
+            m.flickV += rng.r(6, 11) * rng.sign()
+        }
+        m.cheek += ((m.caching && m.acornId != nil ? 1 : 0) - m.cheek) * min(dt * 8, 1)
+        // Glances in jerks, not sweeps
+        if m.act == .idle && m.standing {
+            if clock > m.nextJerk {
+                m.nextJerk = clock + rng.r(0.35, 1.4)
+                m.lookSnap = V2(rng.r(-1, 1), rng.r(-0.3, 0.8))
+                if rng.chance(0.25) { m.side = -m.side; m.squash.v -= 1.2 }
+                m.headDy.v += rng.r(-14, 14)
+            }
+            if clock < m.sniffUntil {
+                let d = world.cursor - m.headCenter
+                let n = max(simd_length(d), 1)
+                m.lookSnap = V2(d.x / n, -d.y / n)
+                m.side = d.x >= 0 ? 1 : -1
+                m.squash.target = 1.07
+            }
+            m.look = m.lookSnap
+        }
+        m.facing.target = m.side * 0.6
+    }
+
+    fileprivate func sqFlee(_ m: Snowman, from x: Float) {
+        sqDropAcorn(m)
+        let (lo, hi) = span(m)
+        let away: Float = m.x >= x ? 1 : -1
+        m.walkTo = clampf(m.x + away * rng.r(90, 150), lo, hi)
+        m.act = .walk; m.t = 0; m.hopT = -1; m.rest = 0; m.poundT = -1; m.prop = 0
+        m.flickV += 14 * rng.sign(); m.squash.v -= 3
+    }
+
+    fileprivate func sqDropAcorn(_ m: Snowman) {
+        let au = world.autumn
+        if let id = m.acornId, let i = au.acorns.firstIndex(where: { $0.id == id }), au.acorns[i].held {
+            au.acorns[i].held = false; au.acorns[i].surf = nil; au.acorns[i].v = V2(m.side * 20, -60)
+        }
+        m.acornId = nil; m.caching = false
+    }
+
+    /// Somewhere along the ledge with leaves to dig in.
+    fileprivate func leafySpot(_ m: Snowman) -> Float? {
+        guard let s = m.surf else { return nil }
+        let (lo, hi) = span(m)
+        guard hi > lo else { return nil }
+        var best: (Float, Float)?
+        for _ in 0..<14 {
+            let x = clampf(m.x + rng.r(-260, 260), lo, hi)
+            guard abs(x - m.x) > 20, let i = s.cell(x), s.vis[i] != 0, s.h[i] > 0.9 else { continue }
+            if best == nil || s.h[i] > best!.1 { best = (x, s.h[i]) }
+        }
+        return best?.0
+    }
+
+    /// Paws going in the leaves: they fly out behind.
+    fileprivate func kickLeaves(_ m: Snowman, at x: Float, _ dt: Float) {
+        guard let s = m.surf, let i = s.cell(x), s.vis[i] != 0 else { return }
+        if s.h[i] > 0.3 {
+            for dx in -3...3 { if let j = s.cell(x + Float(dx)) { s.h[j] = max(s.h[j] - dt * 0.8, 0) } }
+            if rng.chance(dt * 9) {
+                world.scatter(V2(x, s.topAt(x) - 1), v: V2(-m.side * rng.r(40, 110), -rng.r(70, 160)), kind: 5, size: rng.r(8, 12))
+            }
+        }
+    }
+
+    /// An acorn: bound over, pick it up, then sit and eat it, or carry it off to bury.
+    fileprivate func sqEat(_ m: Snowman, _ dt: Float) {
+        let au = world.autumn
+        guard let id = m.acornId, let i = au.acorns.firstIndex(where: { $0.id == id }), m.standing,
+              au.acorns[i].held || (au.acorns[i].surf === m.surf && !au.acorns[i].buried) else {
+            sqDropAcorn(m); m.act = .idle; m.t = 0; m.timer = 1; m.poundT = -1; m.prop = 0; return
+        }
+        let a = au.acorns[i]
+        if m.poundT < 0 {
+            let reach = 1.05 * m.bodyR * m.S
+            let sideOf: Float = m.x <= a.p.x ? -1 : 1
+            let (lo, hi) = span(m)
+            var tx = a.p.x + sideOf * reach
+            if tx < lo || tx > hi { tx = a.p.x - sideOf * reach }
+            if abs(tx - m.x) > 2 || m.hopT >= 0 {
+                m.walkTo = tx; m.rest = min(m.rest, 0.02)
+                _ = walk(m, dt, hopLen: 24)
+                return
+            }
+            m.poundT = 0
+            m.side = a.p.x >= m.x ? 1 : -1
+            m.caching = rng.chance(0.45) && leafySpot(m) != nil
+            m.timer = m.caching ? 0.55 : rng.r(4, 6)
+        }
+        m.poundT += dt
+        if m.poundT < 0.3 { m.prop = 0; m.headDy.target = -2; return }
+        au.acorns[i].held = true
+        m.headDy.target = 0
+        let hold = m.caching ? m.sqMouth : m.sqPaws
+        au.acorns[i].p += (hold - au.acorns[i].p) * min(dt * 16, 1)
+        au.acorns[i].rot = m.caching ? 1.4 * m.side : -0.35 * m.side + sin(m.poundT * 3) * 0.1
+        if m.caching {
+            m.prop = 0
+            if m.poundT > m.timer {
+                if let x = leafySpot(m) { m.digX = x; m.act = .cache; m.t = 0; m.poundT = -1 } else { m.caching = false; m.timer = m.poundT + 4 }
+            }
+            return
+        }
+        m.prop = 1
+        m.nib += dt * 4.5
+        m.headDy.target = sin(m.nib * 6.2832 * 2) * 0.35
+        m.look = V2(m.side * 0.4, -0.6)
+        if m.poundT > m.timer {
+            au.acorns[i].eaten = true
+            m.acornId = nil; m.poundT = -1; m.prop = 0
+            m.flickV += 9 * m.side
+            m.act = .idle; m.t = 0; m.timer = rng.r(1, 2.5)
+        }
+    }
+
+    /// Carry it in the cheeks to a drift of leaves, dig, put it in, pat it over.
+    fileprivate func sqCache(_ m: Snowman, _ dt: Float) {
+        let au = world.autumn
+        guard m.standing else { sqDropAcorn(m); m.act = .idle; m.poundT = -1; m.prop = 0; return }
+        let i = m.acornId.flatMap { id in au.acorns.firstIndex { $0.id == id } }
+        if m.poundT < 0 {
+            guard let i else { m.act = .idle; m.t = 0; m.timer = 1; m.caching = false; return }
+            au.acorns[i].p = m.sqMouth
+            if abs(m.digX - m.x) > 2 || m.hopT >= 0 {
+                m.walkTo = m.digX; m.rest = min(m.rest, 0.3)
+                _ = walk(m, dt, hopLen: 24)
+                return
+            }
+            m.poundT = 0
+        }
+        m.poundT += dt
+        let digX = m.x + m.side * 1.05 * m.bodyR * m.S
+        if m.poundT < 1.3 {
+            m.prop = 2; m.nib += dt * 5
+            if let i { au.acorns[i].p = m.sqMouth }
+            kickLeaves(m, at: digX, dt)
+        } else if m.poundT < 1.6 {
+            m.prop = 0; m.headDy.target = -3
+            if let i { au.acorns[i].p += (V2(digX, m.groundY - 2) - au.acorns[i].p) * min(dt * 14, 1) }
+        } else if m.poundT < 2.6 {
+            if let i, !au.acorns[i].buried {
+                au.acorns[i].buried = true; au.acorns[i].held = false
+                au.acorns[i].p = V2(digX, m.groundY); au.acorns[i].surf = m.surf
+                m.acornId = nil; m.caching = false
+            }
+            m.prop = 2; m.nib += dt * 3; m.headDy.target = -1
+            if let s = m.surf, rng.chance(dt * 6) { s.deposit(digX, area: 0.6, width: 6) }
+        } else {
+            m.prop = 0; m.poundT = -1; m.headDy.target = 0
+            m.flickV += 8 * m.side
+            m.act = .idle; m.t = 0; m.timer = rng.r(1, 3)
+        }
+    }
+
+    /// Digging about in the leaves; a buried acorn close by gets found and eaten.
+    fileprivate func sqForage(_ m: Snowman, _ dt: Float) {
+        guard m.standing else { m.act = .idle; m.poundT = -1; m.prop = 0; return }
+        if m.poundT < 0 {
+            if abs(m.digX - m.x) > 2 || m.hopT >= 0 { m.walkTo = m.digX; _ = walk(m, dt, hopLen: 24); return }
+            m.poundT = 0; m.timer = rng.r(1.6, 3)
+        }
+        m.poundT += dt
+        let digX = m.x + m.side * 1.05 * m.bodyR * m.S
+        m.prop = 2; m.nib += dt * 5
+        kickLeaves(m, at: digX, dt)
+        guard m.poundT > m.timer else { return }
+        m.poundT = -1; m.prop = 0
+        let au = world.autumn
+        if let j = au.acorns.firstIndex(where: { $0.buried && $0.surf === m.surf && abs($0.p.x - digX) < 40 }) {
+            au.acorns[j].buried = false; au.acorns[j].v = .zero; au.acorns[j].p = V2(digX, m.groundY - 3.2)
+            m.acornId = au.acorns[j].id; m.act = .nibble; m.t = 0
+            return
+        }
+        m.act = .idle; m.t = 0; m.timer = rng.r(1, 3)
+    }
+
+    /// A heap of leaves: get a run at it, wiggle, and leap in. Leaves everywhere.
+    fileprivate func sqDive(_ m: Snowman, _ dt: Float) {
+        guard m.standing, let s = m.surf else { m.act = .idle; m.poundT = -1; return }
+        let x = m.digX
+        if m.poundT < 0 {
+            let from: Float = m.x <= x ? -1 : 1
+            let (lo, hi) = span(m)
+            var tx = x + from * 64
+            if tx < lo || tx > hi { tx = x - from * 64 }
+            if abs(tx - m.x) > 3 || m.hopT >= 0 {
+                m.walkTo = tx; m.rest = min(m.rest, 0.05)
+                _ = walk(m, dt, hopLen: 24)
+                return
+            }
+            m.poundT = 0; m.side = x >= m.x ? 1 : -1; m.hopFrom = m.x; m.timer = -1
+        }
+        m.poundT += dt
+        let t = m.poundT
+        if t < 0.55 {
+            m.squash.target = 0.8
+            m.flickV += sin(t * 40) * 1.5
+            m.stretch = -0.3
+        } else if t < 1.1 {
+            let u = (t - 0.55) / 0.55
+            m.x = mixf(m.hopFrom, x, u)
+            m.lift = 4 * 24 * u * (1 - u)
+            m.stretch = sin(u * .pi) * 1.1
+            m.squash.target = 1.08
+        } else if m.timer < 0 {
+            m.timer = 1
+            m.x = x; m.lift = 0; m.stretch = 0
+            var taken: Float = 0
+            for dx in -16...16 {
+                if let i = s.cell(x + Float(dx)), s.vis[i] != 0 { let k = s.h[i] * 0.7; s.h[i] -= k; taken += k }
+            }
+            let top = s.topAt(x)
+            for _ in 0..<min(Int(taken * 0.8) + 14, 60) {
+                world.scatter(V2(x + rng.r(-10, 10), top - rng.r(2, 8)), v: V2(rng.r(-170, 170), -rng.r(140, 340)), kind: 5, size: rng.r(9, 15))
+            }
+            m.squash.x = 0.7; m.squash.v -= 4; m.squint = 1
+            m.flickV += 16 * m.side
+        } else if t > 2.8 {
+            m.poundT = -1; m.timer = rng.r(1, 2)
+            m.act = .idle; m.t = 0
+        } else {
+            m.squint = max(m.squint, 0.8)
         }
     }
 }
