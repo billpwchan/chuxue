@@ -157,6 +157,43 @@ fragment float4 flakeF(FlakeOut in [[stage_in]], constant U& u [[buffer(1)]], de
         float3 col = snow * (0.93 + 0.07 * (1.0 - len / R)) + glint;
         return float4(col * cv, a) * in.alpha;
     }
+    if (in.kind > 2.5) {
+        // Paper, petals and leaves tumble: a flip phase squeezes them and turns their shaded side.
+        float R = in.size * 0.5;
+        float2 q = rot2(in.local, in.rot);
+        float flip = cos(in.rot * 1.7 + in.seed * 6.0);
+        float sq = max(abs(flip), 0.18);
+        float shade = 0.62 + 0.38 * abs(flip) * (flip > 0.0 ? 1.0 : 0.8);
+        float3 col;
+        float dist;
+        int k = int(in.kind + 0.5);
+        if (k == 3) {
+            dist = sdBox(q / float2(sq, 1.0), float2(R, R * 0.6), R * 0.12) * sq;
+            col = in.seed > 0.88 ? float3(0.96, 0.74, 0.3) : mix(float3(0.7, 0.06, 0.05), float3(0.95, 0.15, 0.1), fract(in.seed * 7.0));
+            if (in.seed < 0.0) col = float3(0.42, 0.72, 0.28);
+        } else if (k == 4) {
+            float2 pq = q / float2(1.0, sq);
+            float body = length(pq / float2(1.0, 0.64)) - R;
+            float notch = length(pq - float2(R * 1.05, 0.0)) - R * 0.26;
+            dist = max(body, -notch) * min(1.0, sq + 0.3);
+            col = mix(float3(0.97, 0.66, 0.78), float3(1.0, 0.93, 0.95), saturate(pq.x / R * 0.6 + 0.5));
+        } else {
+            float2 pq = q / float2(1.0, sq);
+            float a = atan2(pq.y, pq.x);
+            float lobes = pow(abs(cos(a * 2.5)), 2.5);
+            float rr = R * (0.5 + 0.5 * lobes) * (1.0 - 0.25 * step(0.0, -pq.x) * smoothstep(0.6, 1.0, abs(sin(a))));
+            dist = (length(pq) - rr) * min(1.0, sq + 0.3);
+            float hb;
+            dist = min(dist, sdSeg(pq, float2(-R * 0.2, 0), float2(-R * 1.05, 0), hb) - 0.25);
+            float t = fract(in.seed * 5.3);
+            col = t < 0.35 ? float3(0.82, 0.15, 0.08) : (t < 0.65 ? float3(0.95, 0.45, 0.1) : (t < 0.88 ? float3(0.96, 0.72, 0.18) : float3(0.55, 0.3, 0.13)));
+            float hb2;
+            float vein = sdSeg(pq, float2(-R * 0.2, 0), float2(R * 0.7, 0), hb2);
+            col *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.35, vein));
+        }
+        float cv = cover(dist, aa);
+        return float4(col * shade * cv, cv) * in.alpha;
+    }
     float r = in.size * 0.5;
     float2 q = in.local * float2(1.0, 0.78);
     float dq = length(q);
@@ -244,10 +281,36 @@ fragment float4 pileF(PileOut in [[stage_in]], device const Pile* piles [[buffer
     col += (vnoise(in.world * float2(0.7, 1.4) + seed) - 0.5) * 0.05;
     float2 g = floor(in.world / 1.5);
     float hs = hash21(g + seed);
-    if (hs > 0.972 && v < 0.65) {
+    int mat = int(P.p2.w + 0.5);
+    if (mat == 0 && hs > 0.972 && v < 0.65) {
         float tw = pow(saturate(sin(u.time * 2.1 + hs * 90.0)), 14.0);
         float2 fc = fract(in.world / 1.5) - 0.5;
         col += tw * saturate(1.0 - length(fc) * 2.6) * 1.1;
+    }
+    if (mat > 0) {
+        // A heap of small things: each cell one bit, overlapping like scales, darker deeper in.
+        float2 cs = mat == 1 ? float2(2.6, 1.3) : (mat == 2 ? float2(2.2, 1.6) : float2(3.2, 2.2));
+        float2 w = in.world / cs + float2(0.0, 0.0);
+        w.x += floor(w.y) * 0.5;
+        float2 cell = floor(w);
+        float2 f = fract(w) - 0.5;
+        float h = hash21(cell + seed * 13.0);
+        float h2 = hash21(cell * 1.7 + 4.1);
+        float3 c;
+        if (mat == 1) {
+            c = h < 0.12 ? float3(0.96, 0.74, 0.3) : mix(float3(0.62, 0.05, 0.05), float3(0.92, 0.14, 0.1), h2);
+        } else if (mat == 2) {
+            c = mix(float3(1.0, 0.9, 0.93), float3(0.97, 0.7, 0.8), h2 * h2);
+            if (h < 0.08) c = float3(0.86, 0.95, 0.8);
+        } else {
+            c = h < 0.3 ? float3(0.84, 0.18, 0.09) : (h < 0.55 ? float3(0.95, 0.45, 0.1) : (h < 0.8 ? float3(0.97, 0.74, 0.2) : float3(0.55, 0.3, 0.14)));
+            c *= 0.85 + 0.25 * h2;
+        }
+        float edge = smoothstep(0.32, 0.5, max(abs(f.x), abs(f.y) * 1.2));
+        c *= 1.0 - 0.28 * edge;
+        c *= mix(1.05, 0.62, smoothstep(0.1, 1.0, v));
+        c *= mix(0.9, 1.06, saturate(0.55 + slope * 1.2));
+        col = c;
     }
     float a = inside * alpha;
     float sa = sh * (1.0 - inside) * alpha;
@@ -263,6 +326,9 @@ struct SpOut {
     float4 b [[flat]];
     float4 c [[flat]];
 };
+SpOut festiveV(Sprite s, uint vid, constant U& u);
+float2 festiveWorld(SpOut in);
+float4 festiveF(SpOut in, constant U& u);
 
 vertex SpOut spriteV(uint vid [[vertex_id]], uint iid [[instance_id]],
                      device const Sprite* sp [[buffer(0)]], constant U& u [[buffer(1)]]) {
@@ -271,6 +337,7 @@ vertex SpOut spriteV(uint vid [[vertex_id]], uint iid [[instance_id]],
     SpOut o;
     o.a = s.a; o.b = s.b; o.c = s.c;
     int ki = int(k + 0.5);
+    if (ki >= 11) return festiveV(s, vid, u);
     if (ki == 10) {  // a rect in world space: a.xy origin, c.xy size
         float2 wp = s.a.xy + (quadV[vid] * 0.5 + 0.5) * s.c.xy;
         o.local = wp;
@@ -307,9 +374,10 @@ fragment float4 spriteF(SpOut in [[stage_in]], constant U& u [[buffer(1)]], devi
     float k = in.b.x;
     if (u.pad == 1) {  // the sky pass: behind every window and the Dock
         int kk = int(k + 0.5);
-        float2 wpos = (kk == 7 || kk == 9 || kk == 10) ? in.local : in.a.xy + in.local;
+        float2 wpos = kk >= 11 ? festiveWorld(in) : ((kk == 7 || kk == 9 || kk == 10) ? in.local : in.a.xy + in.local);
         if (occluded(wpos, occ, u.occN)) discard_fragment();
     }
+    if (int(k + 0.5) >= 11) return festiveF(in, u);
     if (int(k + 0.5) == 10) {  // night veil: the sky darkens as a show begins, deepest overhead
         float t = saturate((in.local.y - in.a.y) / max(in.c.y, 1.0));
         float a = in.a.w * mix(1.0, 0.5, t * t);
@@ -449,7 +517,9 @@ vertex FigOut figV(uint vid [[vertex_id]], uint iid [[instance_id]],
     float bodyR = F.f[6].x, headR = F.f[6].y;
     bool hatOnly = F.f[4].w > 0.5;
     float2 lo, hi;
+    int species = int(F.f[4].y + 0.5);
     if (hatOnly) { lo = float2(-headR * 2.0, -headR * 1.2); hi = float2(headR * 2.0, headR * 2.6); }
+    else if (species == 2) { lo = float2(-40.0, -4.0); hi = float2(40.0, bodyR * 2.0 + headR * 2.2 + 30.0); }
     else { lo = float2(-bodyR - 20.0, -6.0); hi = float2(bodyR + 20.0, bodyR * 2.0 + headR * 3.4 + 12.0); }
     float2 t = quadV[vid] * 0.5 + 0.5;
     float2 l = mix(lo, hi, t);

@@ -18,13 +18,15 @@ final class Renderer {
     let spritePSO: MTLRenderPipelineState
     let figurePSO: MTLRenderPipelineState
     let starPSO: MTLRenderPipelineState
+    let labelPSO: MTLRenderPipelineState
+    let labels: LabelAtlas
 
     init?() {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
         self.device = device
         self.queue = queue
         do {
-            let lib = try device.makeLibrary(source: shaderSource + fireworksShaderSource + residentShaderSource, options: nil)
+            let lib = try device.makeLibrary(source: shaderSource + fireworksShaderSource + residentShaderSource + festiveShaderSource + labelShaderSource, options: nil)
             func pso(_ v: String, _ f: String) throws -> MTLRenderPipelineState {
                 let d = MTLRenderPipelineDescriptor()
                 d.vertexFunction = lib.makeFunction(name: v)
@@ -45,6 +47,9 @@ final class Renderer {
             spritePSO = try pso("spriteV", "spriteF")
             figurePSO = try pso("figV", "figF")
             starPSO = try pso("starV", "starF")
+            labelPSO = try pso("labelV", "labelF")
+            guard let atlas = LabelAtlas(device: device) else { return nil }
+            labels = atlas
         } catch {
             NSLog("初雪 shader error: \(error)")
             return nil
@@ -111,6 +116,17 @@ final class Renderer {
         }
 
         drawSprites("front", world.gFront)
+        if !world.gLabels.isEmpty {
+            let inst = labels.instances(world.gLabels)
+            if !inst.isEmpty, let b = arena.put("labels", inst) {
+                enc.setRenderPipelineState(labelPSO)
+                enc.setVertexBuffer(b, offset: 0, index: 0)
+                enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+                if let occ { enc.setFragmentBuffer(occ, offset: 0, index: 2) }
+                enc.setFragmentTexture(labels.texture, index: 0)
+                enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: inst.count)
+            }
+        }
         drawFlakes(world.flakeRanges.mid)
         drawFlakes(world.flakeRanges.near)
         drawSprites("glass", world.gGlass)

@@ -64,7 +64,7 @@ final class Project {
 }
 
 final class Snowman {
-    enum Act { case rise, idle, walk, scoop, windup, recoil, dizzy, carried, air, offstage, fetchHat, build, wave, sink, senko }
+    enum Act { case rise, idle, walk, scoop, windup, recoil, dizzy, carried, air, offstage, fetchHat, build, wave, sink, senko, qing, chew, pounce, shake }
 
     let id: Int
     var x: Float
@@ -127,6 +127,15 @@ final class Snowman {
     var watching: V2?
     var cheerUntil: Float = 0
     var fanAng: Float = 0
+    // Lions
+    var gait: Float = 0
+    var jaw: Float = 0
+    var tailWag: Float = 0
+    var nextShake: Float = 0
+    var nextChomp: Float = 0
+    var rear = Spring(0, k: 80, d: 11)
+    /// Where a lion's mouth is, rearing included.
+    var lionMouth: V2 { headCenter + V2(-side * rear.x * 15 * 0.15 * S + facing.x * headR * 0.3 * S, headR * S * 0.45 - rear.x * 15 * S) }
 
     init(id: Int, x: Float, surf: Surface, bodyR: Float, headR: Float, hat: Int, scarf: Int) {
         self.id = id; self.x = x; self.surf = surf
@@ -204,7 +213,8 @@ final class Cast {
 
     var maxPop: Int {
         guard let s = world.stage else { return 0 }
-        return Int(clampf(Float(s.n) / 280, 2, 6))
+        let n = Int(clampf(Float(s.n) / 280, 2, 6))
+        return world.scene.species == .lion ? min(n, 2) : n
     }
 
     // MARK: Update
@@ -271,8 +281,9 @@ final class Cast {
         var hat = rng.i(5)
         for _ in 0..<4 where usedHats.filter({ $0 == hat }).count > 0 { hat = rng.i(5) }
         let species = world.scene.species ?? .snowman
-        let br = bodyR ?? (species == .snowman ? rng.r(9.4, 10.8) : rng.r(8.6, 9.8))
-        let hr = species == .snowman ? br * rng.r(0.7, 0.78) : br * rng.r(0.84, 0.9)
+        var br = bodyR ?? (species == .snowman ? rng.r(9.4, 10.8) : rng.r(8.6, 9.8))
+        var hr = species == .snowman ? br * rng.r(0.7, 0.78) : br * rng.r(0.84, 0.9)
+        if species == .lion { br = 6.6; hr = rng.r(12.2, 13.2) }
         let m = Snowman(id: nextId, x: px, surf: s, bodyR: br, headR: hr, hat: species == .snowman ? hat : rng.i(5), scarf: scarf)
         if species != .snowman {
             let styles = Set(men.map { $0.hat })
@@ -280,6 +291,10 @@ final class Cast {
         }
         m.species = species
         m.fanNext = clock + rng.r(2, 8)
+        if species == .lion {
+            m.hat = men.contains { $0.species == .lion && $0.hat == 0 } ? 1 : 0
+            m.nextShake = clock + rng.r(5, 10); m.nextChomp = clock + rng.r(2, 5)
+        }
         nextId += 1
         m.act = .rise; m.t = 0; m.scale = 0.05; m.wake = 0
         men.append(m)
@@ -290,6 +305,7 @@ final class Cast {
 
     private func direct(_ dt: Float) {
         if world.scene.species == .yukata { directKids(dt); return }
+        if world.scene.species == .lion { directLions(dt); return }
         let idle = men.filter { !$0.busy && $0.standing }
         // Fights
         if clock > nextFight {
@@ -380,8 +396,13 @@ final class Cast {
         case .fetchHat: fetchHat(m, dt)
         case .build: build(m, dt)
         case .senko: kidSenko(m, dt)
+        case .qing: lionQing(m, dt)
+        case .chew: lionChew(m, dt)
+        case .pounce: lionPounce(m, dt)
+        case .shake: lionShake(m, dt)
         }
         if m.species == .yukata { kidOverlay(m, dt) }
+        if m.species == .lion { lionOverlay(m, dt) }
 
         if m.standing && m.act != .walk && m.act != .build { m.lift = max(m.lift - dt * 40, 0) }
         if m.standing { follow(m) }
@@ -511,6 +532,7 @@ final class Cast {
             m.hopT = 0
             m.hopH = rng.r(5.4, 8.0) * (abs(dx) < 4 ? 0.5 : 1)
             if m.species == .yukata { m.hopH = rng.r(1.2, 2.0); m.hopDur = 0.24; m.hopTo = m.x + clampf(dx, -7, 7) }
+            if m.species == .lion { m.hopH = rng.r(1.5, 3.0); m.hopDur = 0.2; m.hopTo = m.x + clampf(dx, -8, 8) }
         }
         m.hopT += dt
         let u = m.hopT / m.hopDur
@@ -1023,9 +1045,15 @@ final class Cast {
         }
     }
 
+    func startle(at p: V2) {
+        for m in men where m.standing && simd_distance(m.bodyCenter, p) < 260 {
+            m.squash.v -= 3; m.headDy.v += 30; m.mouth = -1
+        }
+    }
+
     private func lit(_ m: Snowman) -> V4 {
-        guard world.fireworks.active || world.fireworks.senko != nil else { return .zero }
-        let l = world.fireworks.light(at: m.headCenter + V2(0, -30))
+        guard world.fireworks.active || world.fireworks.senko != nil || world.newYear.active else { return .zero }
+        let l = world.fireworks.light(at: m.headCenter + V2(0, -30)) + world.newYear.light(at: m.headCenter)
         return V4(min(l.x, 1.2), min(l.y, 1.2), min(l.z, 1.2), 0)
     }
 
@@ -1125,6 +1153,19 @@ final class Cast {
         }
         for m in men where m.alpha > 0.01 {
             let hatType: Float = (m.hatOn && m.hat > 0) ? Float(m.hat) : 0
+            if m.species == .lion {
+                emitScroll(m, front: &front, fade: fade)
+                figures.append(FigureGPU(
+                    f0: V4(m.x, m.y, m.S, m.alpha * fade),
+                    f1: V4(m.facing.x, m.squash.x, m.lean.x, m.headDx.x),
+                    f2: V4(m.headDy.x, m.gait, m.rear.x, m.blink),
+                    f3: V4(m.look.x, m.look.y, 0, m.side),
+                    f4: V4(Float(m.hat), 2, 0, 0),
+                    f5: V4(m.seed, m.tailWag, m.squint, m.wake),
+                    f6: V4(m.bodyR, m.headR, 0, m.jaw),
+                    f7: lit(m)))
+                continue
+            }
             figures.append(FigureGPU(
                 f0: V4(m.x, m.y, m.S, m.alpha * fade),
                 f1: V4(m.facing.x, m.squash.x, m.lean.x, m.headDx.x),
@@ -1266,5 +1307,170 @@ extension Cast {
             fanT = m.side * 2.9
         }
         m.fanAng += (fanT - m.fanAng) * min(dt * 12, 1)
+    }
+}
+
+// MARK: - Lions for the New Year
+
+extension Cast {
+    fileprivate func directLions(_ dt: Float) {
+        // The 青 dangles from the pointer: the nearest lion goes for it.
+        if let q = world.newYear.qing, !q.eaten, !men.contains(where: { $0.act == .qing || $0.act == .chew }) {
+            if let m = men.filter({ $0.standing && $0.species == .lion && [.idle, .walk, .shake, .wave].contains($0.act) })
+                .min(by: { abs($0.x - q.ball.x) < abs($1.x - q.ball.x) }), abs(m.x - q.ball.x) < 420 {
+                m.act = .qing; m.t = 0; m.hopT = -1; m.lift = 0
+            }
+        }
+        // The pointer rests just above a lion: it crouches and pounces.
+        inviteCooldown -= dt
+        let c = world.cursor
+        let near = men.filter { $0.standing && $0.act == .idle && abs($0.x - c.x) < 150 && $0.y - c.y > 10 && $0.y - c.y < 140 }
+        if !near.isEmpty && simd_length(world.cursorV) < 40 && !world.playMode { still += dt } else { still = 0 }
+        if still > 1.0, inviteCooldown <= 0, let m = near.first {
+            inviteCooldown = 6; still = 0
+            m.act = .pounce; m.t = 0
+            m.side = c.x >= m.x ? 1 : -1
+        }
+    }
+
+    fileprivate func lionOverlay(_ m: Snowman, _ dt: Float) {
+        let t = clock
+        m.rear.step(dt)
+        if m.act != .qing { m.rear.target = 0 }
+        if m.act == .walk || m.act == .qing { if m.hopT >= 0 { m.gait += dt * 16 } } else { m.gait += (round(m.gait / .pi) * .pi - m.gait) * min(dt * 8, 1) }
+        m.tailWag = sin(t * (m.act == .idle ? 4 : 9) + m.seed) * 0.6
+        m.jaw = max(m.jaw - dt * 2.5, 0)
+        guard m.standing else { m.jaw = 0.8; return }
+        if m.act == .wave { m.act = .shake; m.t = 0 }
+        if m.act == .idle {
+            // Head bobs to a drum only the lion hears.
+            m.headDy.target = sin(t * 6.2 + m.seed) * 1.3
+            if t > m.nextChomp { m.nextChomp = t + rng.r(2.5, 6); m.jaw = 0.75 }
+            if t > m.nextShake { m.nextShake = t + rng.r(7, 14); m.act = .shake; m.t = 0 }
+        } else if m.act == .walk {
+            m.headDy.target = 0
+        }
+    }
+
+    fileprivate func lionShake(_ m: Snowman, _ dt: Float) {
+        m.facing.target = sin(m.t * 13) * 0.75
+        m.headDx.target = sin(m.t * 13) * 2.2
+        m.headDy.target = 1.5
+        m.blink = m.t < 0.15 ? 1 : m.blink
+        if m.t > 1.3 { m.act = .idle; m.t = 0; m.timer = rng.r(1, 3); m.facing.target = m.side * 0.3; m.headDx.target = 0 }
+    }
+
+    fileprivate func lionPounce(_ m: Snowman, _ dt: Float) {
+        let c = world.cursor
+        if m.t < 0.7 {
+            m.squash.target = 0.8
+            m.facing.target = m.side * 0.85
+            m.headDy.target = -2
+            m.tailWag = sin(m.t * 30) * 0.9
+            m.walkTo = c.x
+            return
+        }
+        if m.hopT < 0 && m.t < 0.75 {
+            let (lo, hi) = span(m)
+            m.hopFrom = m.x
+            m.hopTo = clampf(m.x + clampf(m.walkTo - m.x, -60, 60), lo, hi)
+            m.hopT = 0; m.hopDur = 0.5; m.hopH = 16
+        }
+        if m.hopT >= 0 {
+            m.hopT += dt
+            let u = min(m.hopT / m.hopDur, 1)
+            m.x = mixf(m.hopFrom, m.hopTo, smoothf(u))
+            m.lift = 4 * m.hopH * u * (1 - u)
+            m.squash.target = u < 0.5 ? 1.15 : 1
+            m.jaw = u > 0.6 ? 1 : 0.4
+            m.headDy.target = 3
+            if u >= 1 {
+                m.hopT = -1; m.lift = 0; m.squash.v -= 3
+                m.act = .idle; m.t = 0; m.timer = rng.r(1, 2.5); m.headDy.target = 0
+            }
+        }
+    }
+
+    /// 采青: trot under the 青, rear up for it, and jump if it is still out of reach.
+    fileprivate func lionQing(_ m: Snowman, _ dt: Float) {
+        guard let q = world.newYear.qing, !q.eaten else {
+            m.act = .idle; m.t = 0; m.headDy.target = 0; m.timer = 1; return
+        }
+        let (lo, hi) = span(m)
+        let tx = clampf(q.ball.x, lo, hi)
+        if abs(tx - m.x) > 5 && m.rear.x < 0.4 {
+            m.walkTo = tx
+            _ = walk(m, dt, hopLen: 8)
+            m.rear.target = 0
+            m.headDy.target = 0
+            m.jaw = max(m.jaw, 0.3)
+            return
+        }
+        if abs(tx - m.x) > 18 { m.rear.target = 0; return }
+        m.side = q.ball.x >= m.x ? 1 : -1
+        m.facing.target = m.side * 0.3
+        let mouth = m.lionMouth
+        let gap = (m.headCenter.y + m.headR * m.S * 0.45) - q.ball.y
+        m.rear.target = clampf(gap / (15 * m.S), 0, 1.5)
+        m.headDy.target = 0
+        m.jaw = 0.8
+        m.tailWag = sin(clock * 14) * 0.9
+        if simd_distance(mouth, q.ball) < 13 * m.S {
+            world.newYear.eatQing()
+            m.act = .chew; m.t = 0
+            m.squash.v -= 2
+            return
+        }
+        // Out of reach: leap for it now and then.
+        if m.hopT < 0 && gap > 23 * m.S && m.t > 0.9 && m.rear.x > 1.3 {
+            m.t = 0.2
+            m.hopFrom = m.x; m.hopTo = m.x; m.hopT = 0; m.hopDur = 0.55; m.hopH = min(gap * 0.7, 40)
+        }
+        if m.hopT >= 0 {
+            m.hopT += dt
+            let u = min(m.hopT / m.hopDur, 1)
+            m.lift = 4 * m.hopH * u * (1 - u)
+            if u >= 1 { m.hopT = -1; m.lift = 0; m.squash.v -= 2.5 }
+        }
+    }
+
+    /// Chews the 青, spits the leaves out in a spray, rears up to unroll a scroll of good wishes, bows.
+    fileprivate func lionChew(_ m: Snowman, _ dt: Float) {
+        m.headDy.target = m.t < 2.2 ? 6 : 0
+        if m.t < 2.0 { m.jaw = abs(sin(m.t * 11)) * 0.45 }
+        m.rear.target = (m.t > 2.4 && m.t < 7.0) ? 1.5 : 0
+        if m.t > 2.6 && m.t < 7.0 { m.jaw = 0.55; m.facing.target = m.side * 0.15 }
+        if m.t >= 2.0 && m.t - dt < 2.0 {
+            m.jaw = 1
+            let mouth = m.lionMouth
+            for _ in 0..<26 {
+                world.scatter(mouth, v: V2(m.side * rng.r(60, 240), rng.r(-260, -80)), kind: 3, size: rng.r(3, 5.2), seed: -1)
+            }
+            sparkle(mouth + V2(0, -6), n: 4, warm: true)
+            world.cast.cheerAll()
+        }
+        if m.t > 7.3 && m.t < 8.2 { m.headDy.target = -5; m.lean.target = m.side * 0.12 } else { m.lean.target = 0 }
+        if m.t > 8.4 { m.act = .idle; m.t = 0; m.timer = rng.r(1, 2); m.headDy.target = 0 }
+    }
+
+    /// The scroll a lion unrolls after 采青.
+    static let wishes = L("恭喜发财", "恭喜發財", "恭喜發財")
+
+    fileprivate func emitScroll(_ m: Snowman, front: inout [SpriteGPU], fade: Float) {
+        guard m.act == .chew else { return }
+        let t = m.t
+        let unroll = smoothf((t - 2.9) / 0.6) * (1 - smoothf((t - 6.4) / 0.4))
+        guard unroll > 0.01 else { return }
+        let top = m.lionMouth + V2(0, 1)
+        let len: Float = 54, w: Float = 16
+        front.append(SpriteGPU(a: V4(top.x, top.y, w, fade), b: V4(SK.scroll.rawValue, 0, unroll, len), c: .zero))
+        let textH: Float = len - 8
+        world.gLabels.append(LabelDraw(spec: .calligraphy(Cast.wishes, size: 30, vertical: true),
+                                       center: top + V2(0, 5 + textH * 0.5), height: textH,
+                                       tint: V4(0.98, 0.8, 0.36, fade * min(unroll * 1.4, 1)), reveal: unroll))
+    }
+
+    func cheerAll() {
+        for o in men where o.standing && o.act == .idle { o.squash.v -= 3; o.jaw = 1 }
     }
 }

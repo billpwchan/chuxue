@@ -3,7 +3,7 @@ import Foundation
 /// Who lives on the Dock. Every species walks, hops, gets picked up and flung the same way;
 /// they differ in how they look and in what they do when left alone.
 enum Species: Int {
-    case snowman = 0, yukata = 1
+    case snowman = 0, yukata = 1, lion = 2
 }
 
 extension SceneID {
@@ -11,6 +11,7 @@ extension SceneID {
         switch self {
         case .snow, .countdown: return .snowman
         case .fireworks: return .yukata
+        case .lunarNewYear: return .lion
         default: return nil
         }
     }
@@ -295,9 +296,169 @@ float4 drawKid(Figure F, float2 p, float aa, float time) {
     return acc;
 }
 
+// Southern lions: red (Guan Yu), yellow (Liu Bei). Main, fur trim, accent.
+constant float3 lionMain[2] = { float3(0.84, 0.12, 0.1), float3(0.97, 0.72, 0.16) };
+constant float3 lionFur[2] = { float3(0.98, 0.97, 0.94), float3(0.98, 0.97, 0.94) };
+constant float3 lionAcc[2] = { float3(0.98, 0.78, 0.28), float3(0.16, 0.5, 0.36) };
+
+float furEdge(float2 q, float r, float bumps, float amp) {
+    float a = atan2(q.y, q.x);
+    return length(q) - (r + amp * (0.5 + 0.5 * cos(a * bumps)));
+}
+
+void lionLeg(thread float4& acc, float2 p, float2 hip, float swing, float lift, float3 pants, float3 fur, float aa, float dark, float dangle) {
+    float2 foot = float2(hip.x + swing, mix(1.3 + lift, hip.y - 7.8, saturate(dangle)));
+    float hb;
+    float d = sdSeg(p, hip, foot + float2(0, 1.6), hb) - mix(2.7, 2.2, hb);
+    float2 n = float2((p.x - hip.x - swing * hb) / 2.6, 0.0);
+    over(acc, clayLit(pants * dark, clamp(n, -0.95, 0.95)), cover(d, aa));
+    float cuff = furEdge(p - (foot + float2(0, 2.4)), 2.5, 9.0, 0.5);
+    over(acc, clayLit(fur * dark, (p - foot - float2(0, 2.4)) / 3.2), cover(cuff, aa));
+    float shoe = length((p - foot - float2(0.6, 0.4)) / float2(2.6, 1.3)) - 1.0;
+    over(acc, clayLit(float3(0.09, 0.08, 0.09), (p - foot) / 3.0) + 0.02, cover(shoe * 1.3, aa));
+}
+
+float4 drawLion(Figure F, float2 p, float aa, float time) {
+    float facing = F.f[1].x, sy = F.f[1].y, headDx = F.f[1].w;
+    float headDy = F.f[2].x, gait = F.f[2].y, rear = F.f[2].z, blink = F.f[2].w;
+    float2 look = F.f[3].xy;
+    float side = F.f[3].w;
+    int pal = clamp(int(F.f[4].x + 0.5), 0, 1);
+    float seed = F.f[5].x, tail = F.f[5].y, squint = F.f[5].z, wake = F.f[5].w;
+    float bodyR = F.f[6].x, hr = F.f[6].y, jaw = saturate(F.f[6].w);
+    float3 M = lionMain[pal], FU = lionFur[pal], A = lionAcc[pal];
+    float s = side;
+    float4 acc = float4(0);
+    // Rearing (采青): the front dancer is lifted; the cloth pivots up about the back dancer's hips.
+    float L = rear * 15.0;
+    float2 pivot = float2(-s * 20.0, 9.0 * sy);
+    float th = atan2(L, 22.0) * s;
+    float2 hc = float2(headDx - s * L * 0.15, 2.0 * bodyR * sy + hr * 0.72 + headDy + L);
+    float2 pb = rot2(p - pivot, -th) + pivot;
+    float dangle = rear * 1.6;
+
+    // Legs on the far side
+    float sw = sin(gait), sw2 = sin(gait + 3.14159);
+    lionLeg(acc, p, float2(s * 2.0 - s * 1.5 - s * L * 0.15, 9.0 * sy + L), sw2 * 2.6, max(sw2, 0.0) * 1.6, M, FU, aa, 0.78, dangle);
+    lionLeg(acc, p, float2(-s * 20.0 - s * 1.5, 9.0 * sy), sw * 2.6, max(sw, 0.0) * 1.6, M, FU, aa, 0.78, 0.0);
+
+    // The tail, then the cloth body over the back dancer
+    float2 tc = float2(-s * 31.0, 15.0 * sy + tail * 2.5);
+    float td = furEdge(rot2(p - tc, tail * 0.6), 3.6, 8.0, 1.0);
+    over(acc, clayLit(mix(M, FU, 0.55), (p - tc) / 4.6), cover(td, aa));
+    float2 bc = float2(-s * 15.5, 12.5 * sy);
+    float2 br = float2(15.5, 8.6 * sy);
+    float2 bq = (pb - bc) / br;
+    float body = (length(bq) - 1.0) * min(br.x, br.y);
+    body = max(body, 2.2 - pb.y);
+    if (body < aa * 2.0) {
+        float3 col = M;
+        // Fish scales in rows
+        float2 g = (pb - bc) / float2(3.3, 2.7);
+        g.x += fmod(abs(floor(g.y)), 2.0) * 0.5;
+        float2 f = fract(g) - float2(0.5, 0.0);
+        float arc = abs(length(f) - 0.5);
+        col = mix(col, A, (1.0 - smoothstep(0.05, 0.12, arc)) * step(0.0, f.y) * 0.9);
+        col = clayLit(col, clamp(bq * float2(0.9, 1.0), -0.95, 0.95));
+        // A fringe of fur along the hem
+        float hem = abs(pb.y - (bc.y - br.y * sqrt(max(1.0 - bq.x * bq.x, 0.0))));
+        col = mix(col, clayLit(FU, float2(bq.x, -0.6)), (1.0 - smoothstep(1.0, 1.8, hem)) * step(pb.y, bc.y));
+        over(acc, col, cover(body, aa));
+    }
+    // A ridge of pompoms along the spine
+    for (int i = 0; i < 6; i++) {
+        float u = (float(i) + 0.5) / 6.0;
+        float xx = mix(-0.85, 0.75, u);
+        float2 c = bc + float2(-s * xx * br.x, br.y * sqrt(max(1.0 - xx * xx, 0.0)) + 0.6);
+        float pd = length(pb - c) - 1.9;
+        over(acc, clayLit(i % 2 == 0 ? FU : A, (pb - c) / 2.0), cover(pd, aa));
+    }
+    // Near legs
+    lionLeg(acc, p, float2(s * 2.0 + s * 1.5 - s * L * 0.15, 9.0 * sy + L), sw * 2.6, max(sw, 0.0) * 1.6, M, FU, aa, 1.0, dangle);
+    lionLeg(acc, p, float2(-s * 20.0 + s * 1.5, 9.0 * sy), sw2 * 2.6, max(sw2, 0.0) * 1.6, M, FU, aa, 1.0, 0.0);
+
+    // Head: a halo of fur, the dome, ears
+    float mane = furEdge(p - hc, hr * 1.06, 15.0, 1.6);
+    over(acc, clayLit(FU, clamp((p - hc) / (hr * 1.15), -0.95, 0.95)), cover(mane, aa));
+    for (int e = -1; e <= 1; e += 2) {
+        float2 ec = hc + float2(e * hr * 0.84 - facing * hr * 0.1, hr * 0.62);
+        float ed = length((p - ec) / float2(3.0, 4.0)) - 1.0;
+        over(acc, clayLit(M * 0.95, (p - ec) / 4.0), cover(ed * 3.0, aa));
+        over(acc, clayLit(FU, (p - ec) / 3.0), cover((length((p - ec - float2(0, -0.6)) / float2(1.6, 2.4)) - 1.0) * 1.6, aa));
+    }
+    float headD = length(p - hc) - hr;
+    if (headD < aa * 2.0) {
+        float2 dh = (p - hc) / hr;
+        float3 col = clayLit(M, min(length(dh), 0.999) * normalize(dh + 1e-5));
+        // A gold band over the brow
+        float band = abs(length(p - hc - float2(facing * hr * 0.2, -hr * 0.55)) - hr * 1.05) - 1.1;
+        col = mix(col, clayLit(A, dh * 0.9), cover(band, aa) * step(hc.y + hr * 0.25, p.y));
+        // Cheek swirls
+        for (int c = -1; c <= 1; c += 2) {
+            float2 cc = hc + float2(c * hr * 0.6 + facing * hr * 0.25, -hr * 0.12);
+            float sd = abs(length(p - cc) - 2.0) - 0.5;
+            col = mix(col, A, cover(sd, aa) * 0.85);
+        }
+        over(acc, col, cover(headD, aa));
+    }
+    float2 fc = hc + float2(facing * hr * 0.3, 0);
+    // Horn and mirror
+    float hb;
+    float horn = sdSeg(p, hc + float2(facing * hr * 0.25, hr * 0.85), hc + float2(facing * hr * 0.32, hr * 1.22), hb) - mix(2.0, 0.7, hb);
+    over(acc, clayLit(A, float2((p.x - hc.x) / 3.0, 0.3)), cover(horn, aa));
+    float2 mc = hc + float2(facing * hr * 0.27, hr * 0.56);
+    float mirror = length(p - mc) - 2.3;
+    over(acc, clayLit(A, (p - mc) / 2.9), cover(mirror - 0.6, aa));
+    over(acc, mix(float3(0.78, 0.86, 0.95), float3(1.0), saturate(0.6 - (p.x - mc.x) * 0.3 + (p.y - mc.y) * 0.3)), cover(mirror, aa));
+    // Eyes: big, bulging, with lids that blink and lashes of fur
+    float close = max(max(blink, squint * 0.6), 1.0 - smoothstep(0.2, 0.7, wake));
+    for (int i = -1; i <= 1; i += 2) {
+        bool far = (facing > 0.0 && i < 0) || (facing < 0.0 && i > 0);
+        float fa = far ? 1.0 - smoothstep(0.45, 0.85, abs(facing)) : 1.0;
+        float2 ec = fc + float2(i * hr * 0.34 * (1.0 - 0.3 * abs(facing)), hr * 0.18);
+        float er = 3.3;
+        float ball = length(p - ec) - er;
+        float4 eacc = float4(0);
+        over(eacc, clayLit(float3(0.98, 0.97, 0.94), (p - ec) / er), cover(ball, aa));
+        float2 ic = ec + look * 1.1;
+        over(eacc, float3(0.07, 0.06, 0.07), cover(length(p - ic) - 1.9, aa));
+        over(eacc, float3(1.0), cover(length(p - ic - float2(-0.6, 0.7)) - 0.55, aa));
+        // The lid comes down from above
+        float lidY = ec.y + er - close * er * 2.1;
+        float lid = max(ball, lidY - p.y);
+        over(eacc, clayLit(A, (p - ec) / er), cover(lid, aa));
+        over(eacc, A * 0.6, cover(max(ball, abs(p.y - lidY) - 0.35), aa) * step(0.05, close));
+        over(acc, eacc.a > 0.0 ? eacc.rgb / eacc.a : float3(0), eacc.a * fa);
+        float lash = furEdge(p - (ec + float2(0, er * 0.95)), er * 0.95, 7.0, 0.7);
+        lash = max(lash, -(p.y - ec.y - er * 0.55));
+        over(acc, clayLit(FU, (p - ec) / (er * 1.4)), cover(lash, aa) * fa);
+    }
+    // Mouth: the lower jaw drops open over a red mouth and a row of teeth
+    float2 jc = fc + float2(0, -hr * 0.5);
+    float open = jaw * 4.2;
+    float2 mq = (p - (jc + float2(0, -open * 0.45))) / float2(hr * 0.5, 0.9 + open * 0.55);
+    float mouthD = (length(mq) - 1.0) * (0.9 + open * 0.55);
+    over(acc, float3(0.45, 0.03, 0.05), cover(mouthD, aa) * step(0.02, jaw));
+    float teeth = max(mouthD, (jc.y - 0.9) - p.y);
+    over(acc, float3(0.98, 0.97, 0.92), cover(max(teeth, abs(fract((p.x - jc.x) / 1.6) - 0.5) * 1.6 - 0.62), aa) * step(0.02, jaw));
+    float2 lj = jc + float2(0, -open - 2.2);
+    float ljD = length((p - lj) / float2(hr * 0.52, 2.4)) - 1.0;
+    over(acc, clayLit(M, (p - lj) / float2(hr * 0.6, 3.0)), cover(ljD * 2.4, aa));
+    float beard = furEdge((p - (lj + float2(0, -1.6))) / float2(1.0, 0.6), hr * 0.5, 11.0, 1.0);
+    beard = max(beard * 0.6, p.y - lj.y);
+    over(acc, clayLit(FU, (p - lj) / float2(hr * 0.6, 3.4)), cover(beard, aa));
+    // Nose: wide and gold
+    float2 nc = fc + float2(0, -hr * 0.16);
+    float nose = (length((p - nc) / float2(3.8, 2.3)) - 1.0) * 2.3;
+    over(acc, clayLit(A, (p - nc) / float2(4.2, 2.8)), cover(nose, aa));
+    for (int i = -1; i <= 1; i += 2) over(acc, float3(0.12, 0.04, 0.04), cover(length((p - nc - float2(i * 1.5, -0.6)) / float2(0.8, 0.5)) - 1.0, aa * 2.0));
+    return acc;
+}
+
 float4 drawResident(Figure F, int species, float2 p, float aa, float time) {
     float4 c = float4(0);
     if (species == 1) c = drawKid(F, p, aa, time);
+    else if (species == 2) c = drawLion(F, p, aa, time);
     // Burst light: what faces the sky takes the colour of the shell.
     float3 L = F.f[7].rgb;
     c.rgb = c.rgb * (1.0 + L * 0.9) + L * 0.06 * c.a;

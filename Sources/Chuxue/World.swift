@@ -7,7 +7,7 @@ struct SpriteGPU { var a: V4; var b: V4; var c: V4 }
 struct PileGPU { var p0: V4; var p1: V4; var p2: V4 }
 struct FigureGPU { var f0: V4; var f1: V4; var f2: V4; var f3: V4; var f4: V4; var f5: V4; var f6: V4; var f7: V4 = .zero }
 
-enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7, smoke = 8, beam = 9, veil = 10 }
+enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7, smoke = 8, beam = 9, veil = 10, lantern = 11, skyLantern = 12, cracker = 13, qing = 14, scroll = 15 }
 
 @inline(__always) func sprite(_ k: SK, _ p: V2, r: Float, a: Float, rot: Float = 0, seed: Float = 0,
                               w: Float = 0, c: V4 = V4(1, 1, 1, 0)) -> SpriteGPU {
@@ -246,9 +246,11 @@ final class World {
     var gFront: [SpriteGPU] = []
     var gGlass: [SpriteGPU] = []
     var gSky: [SpriteGPU] = []
+    var gLabels: [LabelDraw] = []
     var gStars: [StarGPU] = []
 
     lazy var fireworks = Fireworks(world: self)
+    lazy var newYear = NewYear(world: self)
     var sound: Sfx?
     private(set) var scene: SceneID = Settings.shared.targetScene
     private var switching = false
@@ -299,6 +301,12 @@ final class World {
         if abs(fade - target) < 0.002 { fade = target }
         if switching && fade == 0 { enter(settings.targetScene) }
         fireworks.active = scene == .fireworks && settings.snowing
+        let wantSound = settings.sound && fireworks.active && scripted == nil
+        if wantSound && sound == nil { sound = Sfx() }
+        if let sfx = sound, sfx.enabled != wantSound {
+            if let s = desk.screens.first { sfx.span = (Float(s.minX), Float(s.width), Float(s.height)) }
+            sfx.enabled = wantSound
+        }
 
         readInput(now: now)
         // Track windows every frame while something may be dragging them, at 10 Hz otherwise.
@@ -313,14 +321,30 @@ final class World {
         updatePuffs(dt)
         cast.update(dt)
         fireworks.senkoTick(dt, pointer: cursor, held: playMode && scene == .fireworks)
+        newYear.active = scene == .lunarNewYear && settings.snowing
+        newYear.lanternNight = SceneID.isLanternFestival(Date()) || ProcessInfo.processInfo.environment["CHUXUE_LANTERN"] != nil
+        newYear.update(dt, pointer: cursor, held: playMode && scene == .lunarNewYear)
         fireworks.update(dt)
         buildFrame()
     }
+
+    /// Paper, petals or leaves thrown into the air; they tumble down and heap where they land.
+    func scatter(_ p: V2, v: V2, kind: UInt8, size: Float, seed: Float? = nil) {
+        guard flakes.count < 9000 else { return }
+        var f = Flake(p: p, v: v, fall: rng.r(45, 75), size: size, alpha: 1, layer: 1, kind: kind,
+                      phase: rng.r(0, 6.28), sway: rng.r(8, 18), swayF: rng.r(0.6, 1.3), rot: rng.r(0, 6.28), spin: rng.r(-9, 9), seed: seed ?? rng.f())
+        f.v = v
+        flakes.append(f)
+    }
+
+    func spawnSmoke(_ p: V2, r: Float) { fireworks.addSmoke(p, r: r) }
 
     /// ⌥-click: in winter a snowball, at a fireworks festival a shell of your own to the pointer.
     func userClick(at p: V2) {
         if scene == .fireworks {
             fireworks.launch([.kiku, .botan, .henka, .ring, .kamuro].randomElement()!, to: p, size: rng.r(0.7, 1.0))
+        } else if scene == .lunarNewYear {
+            newYear.firecrackers(at: p)
         } else {
             cast.userThrow(at: p)
         }
@@ -334,6 +358,7 @@ final class World {
         flakes.removeAll(); clumps.removeAll(); puffs.removeAll()
         for s in surfaces { for i in s.h.indices { s.h[i] = 0 } }
         fireworks.reset()
+        newYear.reset()
         cast.reset()
     }
 
@@ -348,7 +373,7 @@ final class World {
         if flags == .option {
             if optionSince < 0 { optionSince = now }
         } else { optionSince = -1 }
-        let canPlay = scene.hasSnowmen ? settings.snowmen : scene == .fireworks
+        let canPlay = scene.hasSnowmen ? settings.snowmen : (scene == .fireworks || scene == .lunarNewYear)
         playMode = optionSince >= 0 && now - optionSince > 0.12 && canPlay && fade > 0.5
     }
 
@@ -742,7 +767,7 @@ final class World {
             gHeights.append(contentsOf: s.h)
             gPiles.append(PileGPU(p0: V4(s.x0, s.y, Float(s.n), off),
                                   p1: V4(s.radius, s.cap, Float(s.rank), s.kind.rawValue),
-                                  p2: V4(s.alpha * min(fade * 1.5, 1), 0, s.seed, 0)))
+                                  p2: V4(s.alpha * min(fade * 1.5, 1), 0, s.seed, scene.pileMaterial)))
         }
 
         gBack.removeAll(keepingCapacity: true)
@@ -751,9 +776,11 @@ final class World {
         gFigures.removeAll(keepingCapacity: true)
 
         gSky.removeAll(keepingCapacity: true)
+        gLabels.removeAll(keepingCapacity: true)
         fireworks.emit(sky: &gSky, front: &gFront, fade: fade, dt: lastDt)
         gStars = fireworks.stars
         fireworks.emitHand(&gGlass, pointer: cursor, fade: fade)
+        newYear.emit(sky: &gSky, front: &gFront, glass: &gGlass, pointer: cursor, fade: fade)
         if settings.lights && scene.hasLights, let d = dockSurf { emitLights(d) }
         cast.emit(back: &gBack, figures: &gFigures, front: &gFront, glass: &gGlass)
 

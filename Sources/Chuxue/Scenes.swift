@@ -33,6 +33,16 @@ enum SceneID: String, CaseIterable, Identifiable {
 
     enum Fall { case none, snow, petals, leaves, rain }
 
+    /// What the heaps on the Dock and window tops are made of (the pile shader's material).
+    var pileMaterial: Float {
+        switch self {
+        case .lunarNewYear: return 1
+        case .sakura: return 2
+        case .autumn: return 3
+        default: return 0
+        }
+    }
+
     var hasSnowmen: Bool { self == .snow || self == .countdown }
     var hasLights: Bool { self == .snow || self == .countdown }
 
@@ -63,6 +73,12 @@ enum SceneID: String, CaseIterable, Identifiable {
         case (9, _), (10, _), (11, _): return .autumn
         default: return .snow
         }
+    }
+
+    /// The Lantern Festival nights: the 13th to the 15th of the first lunar month.
+    static func isLanternFestival(_ date: Date) -> Bool {
+        let l = Calendar(identifier: .chinese).dateComponents([.month, .day, .isLeapMonth], from: date)
+        return l.month == 1 && (l.day ?? 0) >= 13 && l.isLeapMonth != true
     }
 
     /// Halloween dresses the autumn scene for its last week of October.

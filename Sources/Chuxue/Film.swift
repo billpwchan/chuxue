@@ -168,7 +168,30 @@ enum Film {
             var stills: [Double: String] = [:]
             var k = 2.0
             while k < secs { stills[k] = String(format: "%@_%02d", world.scene.rawValue, Int(k)); k += 2 }
-            if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil {
+            if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .lunarNewYear {
+                // 采青: dangle the green above a lion, then a few strings of firecrackers.
+                hold(2)
+                let lion = world.cast.men.filter { $0.standing }.min { abs($0.x - 640) < abs($1.x - 640) }
+                let lx = lion?.x ?? 640
+                let inward: Float = lx < 640 ? 1 : -1
+                move(to: { V2(lx + inward * 110, 560) }, 1.2, arc: 20)
+                option = true
+                hold(2, stills: [1.5: "qing_a"])
+                move(to: { V2(lx + inward * 70, 615) }, 1.0, arc: 8)
+                hold(7, stills: [1: "qing_b", 2: "qing_c", 3: "qing_d", 4.5: "qing_e", 6: "qing_f"])
+                option = false
+                hold(1)
+                option = true
+                hold(0.3)
+                for q in [V2(360, 520), V2(700, 470), V2(1000, 540)] {
+                    move(to: { q }, 0.5, arc: 10)
+                    world.userClick(at: q)
+                    hold(0.5)
+                }
+                option = false
+                move(to: { V2(1180, 380) }, 0.8, arc: 10)
+                hold(5, stills: [0.6: "pop_a", 4.5: "pop_b"])
+            } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil {
                 // The hand: a sparkler held in the open sky, then a few shells of your own.
                 hold(2)
                 move(to: { V2(820, 300) }, 1.2, arc: 30)

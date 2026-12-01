@@ -25,7 +25,7 @@ final class Fireworks {
     struct Light { var p: V2; var col: V3; var t0: Double; var peak: Float; var radius: Float }
     struct Rising { var from: V2; var to: V2; var t0: Double; var dur: Double; var shell: Shell; var size: Float; var col: Int; var col2: Int }
     struct Event { var at: Double; var run: () -> Void }
-    struct Smoke { var p: V2; var v: V2; var r: Float; var t0: Double; var life: Float; var a: Float }
+    struct Smoke { var p: V2; var v: V2; var r: Float; var t0: Double; var life: Float; var a: Float; var front = false }
 
     unowned let world: World
     private(set) var clock: Double = 0
@@ -57,7 +57,7 @@ final class Fireworks {
     // MARK: Update
 
     func update(_ dt: Float) {
-        guard active || !stars.isEmpty || !rising.isEmpty else { return }
+        guard active || !stars.isEmpty || !rising.isEmpty || !smoke.isEmpty || senko != nil else { return }
         clock += Double(dt)
         if active && autoShow && world.fade > 0.5 && dusk > 0.6 { runShow() }
 
@@ -443,6 +443,11 @@ final class Fireworks {
         return p0 + G / k * t + (v0 - G / k) * (1 - e) / k
     }
 
+    /// Smoke from something near at hand (firecrackers): grey, in front of the windows, gone in a few seconds.
+    func addSmoke(_ p: V2, r: Float) {
+        smoke.append(Smoke(p: p, v: V2(rng.r(-8, 8), rng.r(-22, -8)), r: r, t0: clock, life: rng.r(2.5, 4), a: rng.r(0.16, 0.26), front: true))
+    }
+
     // MARK: Light on the desk
 
     /// How much burst light reaches a point, and its colour.
@@ -487,8 +492,9 @@ final class Fireworks {
             let k = min(t / 1.2, 1) * (1 - smoothstepf(s.life * 0.55, s.life, t))
             let lit = light(at: s.p)
             let col = V3(0.16, 0.17, 0.21) + lit * 0.9
-            back.append(sprite(.smoke, s.p, r: s.r, a: s.a * k * fade, seed: Float(s.t0.truncatingRemainder(dividingBy: 97)), w: 1,
-                               c: V4(col.x, col.y, col.z, 1)))
+            let sp = sprite(.smoke, s.p, r: s.r, a: s.a * k * fade, seed: Float(s.t0.truncatingRemainder(dividingBy: 97)), w: 1,
+                            c: s.front ? V4(0.62, 0.6, 0.6, 1) : V4(col.x, col.y, col.z, 1))
+            if s.front { front.append(sp) } else { back.append(sp) }
         }
         for r in rising {
             let u = Float((now - r.t0) / r.dur)
