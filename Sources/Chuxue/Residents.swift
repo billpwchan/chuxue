@@ -3,7 +3,7 @@ import Foundation
 /// Who lives on the Dock. Every species walks, hops, gets picked up and flung the same way;
 /// they differ in how they look and in what they do when left alone.
 enum Species: Int {
-    case snowman = 0, yukata = 1, lion = 2
+    case snowman = 0, yukata = 1, lion = 2, rabbit = 3
 }
 
 extension SceneID {
@@ -12,6 +12,7 @@ extension SceneID {
         case .snow, .countdown: return .snowman
         case .fireworks: return .yukata
         case .lunarNewYear: return .lion
+        case .midAutumn: return .rabbit
         default: return nil
         }
     }
@@ -455,10 +456,116 @@ float4 drawLion(Figure F, float2 p, float aa, float time) {
     return acc;
 }
 
+// Jade rabbits: white, cream, pale grey.
+constant float3 rabbitFur[3] = { float3(0.97, 0.96, 0.95), float3(0.98, 0.92, 0.82), float3(0.86, 0.86, 0.88) };
+
+float4 drawRabbit(Figure F, float2 p, float aa, float time) {
+    float facing = F.f[1].x, sy = F.f[1].y, headDx = F.f[1].w;
+    float headDy = F.f[2].x, earA = F.f[2].y, earB = F.f[2].z, blink = F.f[2].w;
+    float2 look = F.f[3].xy;
+    float prop = F.f[3].z, side = F.f[3].w;
+    int pal = clamp(int(F.f[4].x + 0.5), 0, 2);
+    float seed = F.f[5].x, propAng = F.f[5].y, squint = F.f[5].z, wake = F.f[5].w;
+    float bodyR = F.f[6].x, hr = F.f[6].y, nose = F.f[6].w;
+    float3 fur = rabbitFur[pal];
+    float3 pink = float3(0.98, 0.7, 0.74);
+    float s = side;
+    float4 acc = float4(0);
+    float2 hc = float2(headDx + facing * 1.5, 2.0 * bodyR * sy + hr * 0.72 + headDy);
+
+    // Cotton tail, behind
+    float2 tc = float2(-s * bodyR * 1.05, bodyR * 0.75 * sy);
+    over(acc, clayLit(fur, (p - tc) / 3.2), cover(furEdge(p - tc, 2.6, 9.0, 0.5), aa));
+    // Body: a soft pear, sitting
+    float2 bc = float2(-s * 1.2, bodyR * 0.92 * sy);
+    float2 br = float2(bodyR * 1.12, bodyR * 0.98 * sy);
+    float2 bq = (p - bc) / br;
+    float body = (length(bq) - 1.0) * min(br.x, br.y);
+    float2 cc = float2(s * 1.5, bodyR * 1.55 * sy);
+    float chest = length((p - cc) / float2(bodyR * 0.72, bodyR * 0.7)) - 1.0;
+    body = min(body, chest * bodyR * 0.7);
+    if (body < aa * 2.0) {
+        float3 col = clayLit(fur, clamp(bq, -0.95, 0.95));
+        col = mix(col, col * 1.04 + 0.02, saturate(1.0 - length((p - cc) / (bodyR * 0.7))) * 0.6);
+        over(acc, col, cover(body, aa));
+    }
+    // Hind foot
+    float2 fc0 = float2(s * 2.4, 1.4);
+    over(acc, clayLit(fur * 0.97, (p - fc0) / float2(4.6, 2.0)), cover((length((p - fc0) / float2(4.4, 1.5)) - 1.0) * 1.5, aa));
+    // The pestle for pounding: upright in front of the chest, behind the head; prop 2 = held, propAng = lift 0…1
+    float px = s * (bodyR * 0.45 + 4.2);
+    float gy = bodyR * 0.95 * sy + 1.0 + propAng * 8.0;
+    if (prop > 1.5) {
+        float hb;
+        float st = sdSeg(p, float2(px, gy - 7.0), float2(px, gy + 21.0), hb) - mix(1.35, 0.95, hb);
+        st = min(st, length(p - float2(px, gy + 21.0)) - 1.25);
+        float3 w = clayLit(float3(0.84, 0.66, 0.46), float2((p.x - px) / 1.3, 0.25));
+        over(acc, w, cover(st, aa));
+    }
+    // Ears: long, a little apart, pink inside; they lean with earA / earB
+    for (int e = -1; e <= 1; e += 2) {
+        float ang = e > 0 ? earA : earB;
+        float2 base = hc + float2(e * hr * 0.32 - facing * hr * 0.12, hr * 0.62);
+        float2 dir = float2(sin(ang), cos(ang));
+        float2 tip = base + dir * hr * 1.55;
+        float hb;
+        float d = sdSeg(p, base, tip, hb) - mix(2.0, 2.4, sin(hb * 3.14159));
+        float2 n = float2(dot(p - base, float2(-dir.y, dir.x)) / 2.4, 0.2);
+        over(acc, clayLit(fur, clamp(n, -0.95, 0.95)), cover(d, aa));
+        float inner = sdSeg(p, base + dir * 2.0, tip - dir * 1.2, hb) - mix(0.7, 1.1, sin(hb * 3.14159));
+        over(acc, pink * (0.9 + 0.1 * hb), cover(inner, aa) * (1.0 - smoothstep(0.5, 0.95, abs(facing)) * (e * facing < 0.0 ? 1.0 : 0.0)));
+    }
+    // Head
+    float headD = length((p - hc) / float2(1.08, 1.0)) - hr;
+    if (headD < aa * 2.0) {
+        float2 dh = (p - hc) / (hr * float2(1.08, 1.0));
+        float3 col = clayLit(fur, min(length(dh), 0.999) * normalize(dh + 1e-5));
+        over(acc, col, cover(headD, aa));
+    }
+    // Face
+    float2 fcn = hc + float2(facing * hr * 0.42, -hr * 0.08) + look * 0.45;
+    float sep = hr * 0.36 * (1.0 - 0.35 * abs(facing));
+    float close = max(max(blink, squint), 1.0 - smoothstep(0.2, 0.7, wake));
+    for (int i = -1; i <= 1; i += 2) {
+        bool far = (facing > 0.0 && i < 0) || (facing < 0.0 && i > 0);
+        // The far eye turns away: narrower, and gone only near full profile
+        float fs = far ? 1.0 - 0.45 * abs(facing) : 1.0;
+        float fa = far ? 1.0 - smoothstep(0.6, 0.7, abs(facing)) : 1.0;
+        float2 ec = fcn + float2(i * sep, hr * 0.12);
+        float2 ed = (p - ec) / float2(1.05 * fs, max(1.35 * (1.0 - close), 0.25));
+        over(acc, float3(0.16, 0.07, 0.09), cover((length(ed) - 1.0) * max(1.0 - close, 0.25), aa) * fa);
+        over(acc, float3(1.0), cover(length(p - ec - float2(-0.35, 0.45)) - 0.32, aa) * fa * (1.0 - close));
+        float2 bc2 = fcn + float2(i * sep * 1.15, -hr * 0.28);
+        over(acc, pink, cover(length((p - bc2) / float2(1.4, 0.8)) - 1.0, aa) * 0.45 * fa);
+    }
+    float2 nc = fcn + float2(0, -hr * 0.2 + nose * 0.55);
+    over(acc, pink * 0.92, cover(length((p - nc) / float2(0.95, 0.65)) - 1.0, aa));
+    // ω: a short line down from the nose, two soft curves
+    float3 mcol = float3(0.5, 0.32, 0.34);
+    float hb2;
+    float2 m0 = nc + float2(0, -0.75);
+    over(acc, mcol, cover(sdSeg(p, nc, m0, hb2) - 0.17, aa));
+    for (int i = -1; i <= 1; i += 2) {
+        float2 c0 = m0 + float2(i * 0.62, 0.05);
+        float arc = max(abs(length(p - c0) - 0.62) - 0.17, p.y - c0.y);
+        over(acc, mcol, cover(arc, aa));
+    }
+    // Front paws: resting, raised together, spread round a mooncake, or gripping the pestle
+    for (int i = -1; i <= 1; i += 2) {
+        float2 pc;
+        if (prop > 1.5) pc = float2(px - s * 0.2, gy + (i < 0 ? 0.0 : 2.7));
+        else if (prop > 1.1) pc = float2(s * (bodyR * 0.45) + i * 3.7, bodyR * 0.75 * sy + 3.6);
+        else pc = float2(s * (bodyR * 0.45) + i * 1.3, bodyR * 0.75 * sy + (prop > 0.5 ? 3.2 : 0.0));
+        over(acc, clayLit(fur, (p - pc) / 2.0), cover(length((p - pc) / float2(1.5, 1.9)) - 1.0, aa));
+    }
+    return acc;
+}
+
 float4 drawResident(Figure F, int species, float2 p, float aa, float time) {
     float4 c = float4(0);
     if (species == 1) c = drawKid(F, p, aa, time);
     else if (species == 2) c = drawLion(F, p, aa, time);
+    else if (species == 3) c = drawRabbit(F, p, aa, time);
     // Burst light: what faces the sky takes the colour of the shell.
     float3 L = F.f[7].rgb;
     c.rgb = c.rgb * (1.0 + L * 0.9) + L * 0.06 * c.a;

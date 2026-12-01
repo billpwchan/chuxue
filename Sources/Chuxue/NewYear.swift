@@ -213,9 +213,13 @@ SpOut festiveV(Sprite s, uint vid, constant U& u) {
     else if (k == 12) { lo = float2(-R * 2.6); hi = float2(R * 2.6); }
     else if (k == 13) { lo = float2(-9.0, -3.0); hi = float2(9.0, 12.0 + s.b.z * 3.4); }
     else if (k == 15) { lo = float2(-R * 0.5 - 4.0, -4.0); hi = float2(R * 0.5 + 4.0, s.b.w * s.b.z + 5.0); }
+    else if (k == 16) { lo = float2(-R * 3.2); hi = float2(R * 3.2); }
+    else if (k == 17) { lo = float2(-R * 1.5, -R * 2.0); hi = float2(R * 1.8, R * 1.1); }
+    else if (k == 18) { lo = float2(-R * 1.4, -R * 2.9); hi = float2(R * 1.9, 1.0); }
+    else if (k == 19) { lo = float2(-R * 1.3); hi = float2(R * 1.3); }
     else { lo = float2(-R * 1.7, -R - 13.0); hi = float2(R * 1.7, R + 4.0); }
     float2 l = mix(lo, hi, quadV[vid] * 0.5 + 0.5);
-    float ang = (k == 11 || k == 12 || k == 14 || k == 15) ? s.b.y : 0.0;
+    float ang = (k == 11 || k == 12 || k == 14 || k == 15 || k == 17 || k == 19) ? s.b.y : 0.0;
     o.local = l;
     o.pos = float4(toNDC(s.a.xy + festiveRot(l, ang), u), 0, 1);
     return o;
@@ -223,7 +227,7 @@ SpOut festiveV(Sprite s, uint vid, constant U& u) {
 
 float2 festiveWorld(SpOut in) {
     int k = int(in.b.x + 0.5);
-    float ang = (k == 11 || k == 12 || k == 14 || k == 15) ? in.b.y : 0.0;
+    float ang = (k == 11 || k == 12 || k == 14 || k == 15 || k == 17 || k == 19) ? in.b.y : 0.0;
     return in.a.xy + festiveRot(in.local, ang);
 }
 
@@ -367,10 +371,14 @@ float4 scrollF(SpOut in, float aa) {
     return acc * in.a.w;
 }
 
-float4 festiveF(SpOut in, constant U& u) {
+float4 festiveF(SpOut in, constant U& u, texture2d<float> moonTex) {
     float aa = 0.8 / u.scale;
     int k = int(in.b.x + 0.5);
     if (k == 15) return scrollF(in, aa);
+    if (k == 16) return moonF(in, aa, u.time, moonTex);
+    if (k == 17) return rabbitLanternF(in, aa, u.time);
+    if (k == 18) return mortarF(in, aa);
+    if (k == 19) return mooncakeF(in, aa);
     if (k == 11) return lanternF(in, aa, u.time);
     if (k == 12) return skyLanternF(in, aa);
     if (k == 13) return crackerF(in, aa);

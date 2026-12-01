@@ -177,6 +177,14 @@ fragment float4 flakeF(FlakeOut in [[stage_in]], constant U& u [[buffer(1)]], de
             float notch = length(pq - float2(R * 1.05, 0.0)) - R * 0.26;
             dist = max(body, -notch) * min(1.0, sq + 0.3);
             col = mix(float3(0.97, 0.66, 0.78), float3(1.0, 0.93, 0.95), saturate(pq.x / R * 0.6 + 0.5));
+        } else if (k == 6) {
+            // Osmanthus: a tiny four-lobed flower, butter-gold to apricot
+            float2 pq = q / float2(1.0, sq);
+            float a = atan2(pq.y, pq.x);
+            float rr = R * (0.5 + 0.5 * pow(abs(cos(a * 2.0)), 0.7));
+            dist = (length(pq) - rr) * min(1.0, sq + 0.3);
+            col = mix(float3(1.0, 0.84, 0.42), float3(0.98, 0.6, 0.2), fract(in.seed * 3.7));
+            col = mix(col * 0.82, col, smoothstep(R * 0.15, R * 0.5, length(pq)));
         } else {
             float2 pq = q / float2(1.0, sq);
             float a = atan2(pq.y, pq.x);
@@ -328,7 +336,7 @@ struct SpOut {
 };
 SpOut festiveV(Sprite s, uint vid, constant U& u);
 float2 festiveWorld(SpOut in);
-float4 festiveF(SpOut in, constant U& u);
+float4 festiveF(SpOut in, constant U& u, texture2d<float> moonTex);
 
 vertex SpOut spriteV(uint vid [[vertex_id]], uint iid [[instance_id]],
                      device const Sprite* sp [[buffer(0)]], constant U& u [[buffer(1)]]) {
@@ -370,14 +378,15 @@ vertex SpOut spriteV(uint vid [[vertex_id]], uint iid [[instance_id]],
     return o;
 }
 
-fragment float4 spriteF(SpOut in [[stage_in]], constant U& u [[buffer(1)]], device const float4* occ [[buffer(2)]]) {
+fragment float4 spriteF(SpOut in [[stage_in]], constant U& u [[buffer(1)]], device const float4* occ [[buffer(2)]],
+                        texture2d<float> moonTex [[texture(1)]]) {
     float k = in.b.x;
     if (u.pad == 1) {  // the sky pass: behind every window and the Dock
         int kk = int(k + 0.5);
         float2 wpos = kk >= 11 ? festiveWorld(in) : ((kk == 7 || kk == 9 || kk == 10) ? in.local : in.a.xy + in.local);
         if (occluded(wpos, occ, u.occN)) discard_fragment();
     }
-    if (int(k + 0.5) >= 11) return festiveF(in, u);
+    if (int(k + 0.5) >= 11) return festiveF(in, u, moonTex);
     if (int(k + 0.5) == 10) {  // night veil: the sky darkens as a show begins, deepest overhead
         float t = saturate((in.local.y - in.a.y) / max(in.c.y, 1.0));
         float a = in.a.w * mix(1.0, 0.5, t * t);

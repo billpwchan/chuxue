@@ -17,7 +17,7 @@ APP=build/Chuxue.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Chuxue"
-cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns Resources/moon.jpg "$APP/Contents/Resources/"
 for lang in en zh-Hans zh-Hant; do
   mkdir -p "$APP/Contents/Resources/$lang.lproj"
   name=Chuxue; [[ $lang != en ]] && name=初雪

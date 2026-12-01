@@ -64,7 +64,7 @@ final class Project {
 }
 
 final class Snowman {
-    enum Act { case rise, idle, walk, scoop, windup, recoil, dizzy, carried, air, offstage, fetchHat, build, wave, sink, senko, qing, chew, pounce, shake }
+    enum Act { case rise, idle, walk, scoop, windup, recoil, dizzy, carried, air, offstage, fetchHat, build, wave, sink, senko, qing, chew, pounce, shake, pound, nibble, gaze, binky }
 
     let id: Int
     var x: Float
@@ -134,6 +134,18 @@ final class Snowman {
     var nextShake: Float = 0
     var nextChomp: Float = 0
     var rear = Spring(0, k: 80, d: 11)
+    // Jade rabbits: ear angles from upright (right, left), nose wiggle, paws (1 up, 2 mallet)
+    var earA = Spring(0.2, k: 170, d: 10)
+    var earB = Spring(-0.2, k: 170, d: 10)
+    var nose: Float = 0
+    var prop: Float = 0
+    var propAng: Float = 0
+    var nextTwitch: Float = 0
+    var poundT: Float = -1
+    var cakeId: Int?
+    var sniffUntil: Float = 0
+    var gazeSlot: Float = 1
+    var moonUntil: Float = 0
     /// Where a lion's mouth is, rearing included.
     var lionMouth: V2 { headCenter + V2(-side * rear.x * 15 * 0.15 * S + facing.x * headR * 0.3 * S, headR * S * 0.45 - rear.x * 15 * S) }
 
@@ -214,7 +226,7 @@ final class Cast {
     var maxPop: Int {
         guard let s = world.stage else { return 0 }
         let n = Int(clampf(Float(s.n) / 280, 2, 6))
-        return world.scene.species == .lion ? min(n, 2) : n
+        switch world.scene.species { case .lion: return min(n, 2); case .rabbit: return min(n, 3); default: return n }
     }
 
     // MARK: Update
@@ -258,7 +270,9 @@ final class Cast {
         men.removeAll(); balls.removeAll(); hats.removeAll(); shots.removeAll(); splats.removeAll(); stars.removeAll()
         grabbed = nil
         wasOn = false
+        nextPound = 5
     }
+    private var nextPound: Float = 5
 
     private let statePath = ProcessInfo.processInfo.environment["CHUXUE_STATE"]
     private var lastDump: Float = 0
@@ -284,6 +298,7 @@ final class Cast {
         var br = bodyR ?? (species == .snowman ? rng.r(9.4, 10.8) : rng.r(8.6, 9.8))
         var hr = species == .snowman ? br * rng.r(0.7, 0.78) : br * rng.r(0.84, 0.9)
         if species == .lion { br = 6.6; hr = rng.r(12.2, 13.2) }
+        if species == .rabbit { br = rng.r(6.8, 7.6); hr = br * rng.r(0.9, 0.98) }
         let m = Snowman(id: nextId, x: px, surf: s, bodyR: br, headR: hr, hat: species == .snowman ? hat : rng.i(5), scarf: scarf)
         if species != .snowman {
             let styles = Set(men.map { $0.hat })
@@ -291,6 +306,11 @@ final class Cast {
         }
         m.species = species
         m.fanNext = clock + rng.r(2, 8)
+        if species == .rabbit {
+            let used = Set(men.map { $0.hat })
+            m.hat = (0..<3).first { !used.contains($0) } ?? rng.i(3)
+            m.nextTwitch = clock + rng.r(1, 4)
+        }
         if species == .lion {
             m.hat = men.contains { $0.species == .lion && $0.hat == 0 } ? 1 : 0
             m.nextShake = clock + rng.r(5, 10); m.nextChomp = clock + rng.r(2, 5)
@@ -306,6 +326,7 @@ final class Cast {
     private func direct(_ dt: Float) {
         if world.scene.species == .yukata { directKids(dt); return }
         if world.scene.species == .lion { directLions(dt); return }
+        if world.scene.species == .rabbit { directRabbits(dt); return }
         let idle = men.filter { !$0.busy && $0.standing }
         // Fights
         if clock > nextFight {
@@ -400,9 +421,14 @@ final class Cast {
         case .chew: lionChew(m, dt)
         case .pounce: lionPounce(m, dt)
         case .shake: lionShake(m, dt)
+        case .pound: rabbitPound(m, dt)
+        case .nibble: rabbitNibble(m, dt)
+        case .gaze: rabbitGaze(m, dt)
+        case .binky: rabbitBinky(m, dt)
         }
         if m.species == .yukata { kidOverlay(m, dt) }
         if m.species == .lion { lionOverlay(m, dt) }
+        if m.species == .rabbit { rabbitOverlay(m, dt) }
 
         if m.standing && m.act != .walk && m.act != .build { m.lift = max(m.lift - dt * 40, 0) }
         if m.standing { follow(m) }
@@ -533,6 +559,7 @@ final class Cast {
             m.hopH = rng.r(5.4, 8.0) * (abs(dx) < 4 ? 0.5 : 1)
             if m.species == .yukata { m.hopH = rng.r(1.2, 2.0); m.hopDur = 0.24; m.hopTo = m.x + clampf(dx, -7, 7) }
             if m.species == .lion { m.hopH = rng.r(1.5, 3.0); m.hopDur = 0.2; m.hopTo = m.x + clampf(dx, -8, 8) }
+            if m.species == .rabbit { m.hopH = rng.r(6, 9) * (abs(dx) < 6 ? 0.5 : 1); m.hopDur = 0.34; m.hopTo = m.x + clampf(dx, -hopLen * 1.4, hopLen * 1.4) }
         }
         m.hopT += dt
         let u = m.hopT / m.hopDur
@@ -1052,8 +1079,8 @@ final class Cast {
     }
 
     private func lit(_ m: Snowman) -> V4 {
-        guard world.fireworks.active || world.fireworks.senko != nil || world.newYear.active else { return .zero }
-        let l = world.fireworks.light(at: m.headCenter + V2(0, -30)) + world.newYear.light(at: m.headCenter)
+        guard world.fireworks.active || world.fireworks.senko != nil || world.newYear.active || world.midAutumn.active else { return .zero }
+        let l = world.fireworks.light(at: m.headCenter + V2(0, -30)) + world.newYear.light(at: m.headCenter) + world.midAutumn.light(at: m.headCenter)
         return V4(min(l.x, 1.2), min(l.y, 1.2), min(l.z, 1.2), 0)
     }
 
@@ -1153,6 +1180,18 @@ final class Cast {
         }
         for m in men where m.alpha > 0.01 {
             let hatType: Float = (m.hatOn && m.hat > 0) ? Float(m.hat) : 0
+            if m.species == .rabbit {
+                figures.append(FigureGPU(
+                    f0: V4(m.x, m.y, m.S, m.alpha * fade),
+                    f1: V4(m.facing.x, m.squash.x, m.lean.x, m.headDx.x),
+                    f2: V4(m.headDy.x, m.earA.x, m.earB.x, m.blink),
+                    f3: V4(m.look.x, m.look.y, m.prop, m.side),
+                    f4: V4(Float(m.hat), 3, 0, 0),
+                    f5: V4(m.seed, m.propAng, m.squint, m.wake),
+                    f6: V4(m.bodyR, m.headR, 0, m.nose),
+                    f7: lit(m)))
+                continue
+            }
             if m.species == .lion {
                 emitScroll(m, front: &front, fade: fade)
                 figures.append(FigureGPU(
@@ -1472,5 +1511,246 @@ extension Cast {
 
     func cheerAll() {
         for o in men where o.standing && o.act == .idle { o.squash.v -= 3; o.jaw = 1 }
+    }
+}
+
+
+// MARK: - Jade rabbits
+
+extension Cast {
+    /// How far in front of a rabbit its pestle stands (matches drawRabbit).
+    static func pestleReach(_ m: Snowman) -> Float { (m.bodyR * 0.45 + 4.2) * m.S }
+
+    fileprivate func directRabbits(_ dt: Float) {
+        let ma = world.midAutumn
+        let rabbits = men.filter { $0.species == .rabbit }
+        let free = rabbits.filter { $0.standing && [.idle, .walk].contains($0.act) }
+        // The mortar and mallet stand on the Dock from the start.
+        if ma.mortar == nil, let s = world.stage, !rabbits.isEmpty {
+            let x = mixf(s.x0, s.x1, rng.chance(0.5) ? 0.36 : 0.64)
+            ma.mortar = MidAutumn.Mortar(x: x, surf: s)
+        }
+        // A mooncake on the ground: the nearest free rabbit goes for it.
+        for c in ma.cakes where c.surf != nil && c.bites < 4 && !rabbits.contains(where: { $0.cakeId == c.id }) {
+            let cands = rabbits.filter { $0.standing && $0.surf === c.surf && $0.cakeId == nil && [.idle, .walk, .pound, .gaze].contains($0.act) }
+            if let m = cands.min(by: { abs($0.x - c.p.x) < abs($1.x - c.p.x) }) {
+                m.cakeId = c.id; m.act = .nibble; m.t = 0; m.hopT = -1; m.poundT = -1; m.prop = 0
+            }
+        }
+        // The rabbit lantern: the two nearest follow it, one on each side, and sit up beneath it.
+        if let l = ma.lantern {
+            let gazing = rabbits.filter { $0.act == .gaze }
+            if gazing.count < 2, let m = rabbits.filter({ $0.standing && [.idle, .walk, .pound].contains($0.act) })
+                .min(by: { abs($0.x - l.ball.x) < abs($1.x - l.ball.x) }) {
+                m.act = .gaze; m.t = 0; m.hopT = -1; m.poundT = -1; m.prop = 0
+                m.gazeSlot = gazing.first.map { -$0.gazeSlot } ?? (m.x < l.ball.x ? -1 : 1)
+            }
+        }
+        // Someone pounds mochi now and then.
+        if clock > nextPound, ma.lantern == nil, !rabbits.contains(where: { $0.act == .pound }) {
+            nextPound = clock + rng.r(25, 45)
+            if let mo = ma.mortar, let m = free.filter({ $0.surf === mo.surf }).min(by: { abs($0.x - mo.x) < abs($1.x - mo.x) }) {
+                m.act = .pound; m.t = 0; m.hopT = -1; m.poundT = -1
+            }
+        }
+        // The pointer rests by a rabbit: it sits up and sniffs at it.
+        inviteCooldown -= dt
+        let c = world.cursor
+        let near = free.filter { $0.act == .idle && simd_distance($0.headCenter, c) < 90 }
+        if !near.isEmpty && simd_length(world.cursorV) < 40 && !world.playMode { still += dt } else { still = 0 }
+        if still > 0.8, inviteCooldown <= 0, let m = near.first {
+            inviteCooldown = 5; still = 0
+            m.sniffUntil = clock + 2.6
+            m.side = c.x >= m.x ? 1 : -1
+        }
+    }
+
+    fileprivate func rabbitOverlay(_ m: Snowman, _ dt: Float) {
+        m.earA.step(dt); m.earB.step(dt)
+        if m.act == .wave {
+            // A fast sweep nearby: thump, and dash off the other way.
+            let (lo, hi) = span(m)
+            let away: Float = m.x >= world.cursor.x ? 1 : -1
+            m.walkTo = clampf(m.x + away * rng.r(70, 120), lo, hi)
+            m.act = .walk; m.t = 0; m.hopT = -1
+            m.squash.v -= 4; m.earA.v -= 20; m.earB.v += 20
+        }
+        if ![.pound, .nibble, .gaze].contains(m.act) { m.prop = 0 }
+        if m.act != .pound { m.propAng = 0 }
+        if m.act != .binky {
+            var tilt: Float = 0, spread: Float = 0.2
+            if m.lift > 0.5 { tilt = -m.side * 0.55 * min(m.lift / 5, 1); spread = 0.12 }
+            if m.act == .gaze || clock < m.sniffUntil { spread = 0.08 }
+            if m.act == .nibble { spread = 0.34; tilt = -m.side * 0.15 }
+            m.earA.target = tilt + spread
+            m.earB.target = tilt - spread
+        }
+        if m.standing && clock > m.nextTwitch {
+            m.nextTwitch = clock + rng.r(1.4, 4.5)
+            if rng.chance(0.5) { m.earA.v -= 16 } else { m.earB.v += 16 }
+        }
+        let sniffing = clock < m.sniffUntil || m.act == .nibble || m.act == .gaze
+        m.nose = sniffing ? sin(clock * 30) * 0.5 : sin(clock * 2.6 + m.seed) * 0.12
+        guard m.standing else { return }
+        // Where the eyes go: the lantern, the pointer when it is close, now and then the moon.
+        var focus: V2?
+        if let l = world.midAutumn.lantern { focus = l.ball }
+        else if clock < m.sniffUntil { focus = world.cursor }
+        else if m.act == .idle, let moon = world.midAutumn.moon {
+            if clock > m.moonUntil + 6 && rng.chance(dt * 0.12) { m.moonUntil = clock + rng.r(2.5, 4) }
+            if clock < m.moonUntil { focus = moon.p }
+        }
+        if let f = focus, m.act != .pound, m.act != .nibble {
+            let d = f - m.headCenter
+            let n = max(simd_length(d), 1)
+            m.look += (V2(d.x / n, -d.y / n) - m.look) * min(dt * 6, 1)
+            if m.act == .idle { m.facing.target = clampf(d.x / n, -1, 1) * 0.3 }
+        }
+        if m.act == .idle && clock < m.sniffUntil {
+            m.prop = 1
+            m.squash.target = 1.06
+            m.facing.target = m.side * 0.4
+        }
+    }
+
+    /// 玉兔捣药: hop to the mortar, take up the pestle, and pound in a steady beat.
+    fileprivate func rabbitPound(_ m: Snowman, _ dt: Float) {
+        guard let mo = world.midAutumn.mortar, mo.surf === m.surf, mo.surf.alive else { m.act = .idle; m.t = 0; m.timer = 2; return }
+        let reach = Cast.pestleReach(m)
+        let standSide: Float = m.x <= mo.x ? -1 : 1
+        let (lo, hi) = span(m)
+        var tx = mo.x + standSide * reach
+        if tx < lo || tx > hi { tx = mo.x - standSide * reach }
+        if m.poundT < 0 {
+            if abs(tx - m.x) > 1.5 || m.hopT >= 0 {
+                m.walkTo = tx
+                _ = walk(m, dt, hopLen: 16)
+                return
+            }
+            m.poundT = 0
+            m.timer = rng.r(14, 20)
+        }
+        m.poundT += dt
+        m.x += (tx - m.x) * min(dt * 6, 1)
+        m.side = mo.x >= m.x ? 1 : -1
+        m.facing.target = m.side * 0.45
+        m.prop = 2
+        m.look += (V2(m.side * 0.5, -0.6) - m.look) * min(dt * 6, 1)
+        let start: Float = 0.4
+        guard m.poundT > start else { m.propAng = 0; return }
+        let period: Float = 0.9
+        let q = m.poundT - start
+        let ph = q.truncatingRemainder(dividingBy: period) / period
+        let prev = max(q - dt, 0).truncatingRemainder(dividingBy: period) / period
+        if ph < 0.42 { m.propAng = 1 - pow(1 - ph / 0.42, 2) }
+        else if ph < 0.58 { m.propAng = 1 }
+        else if ph < 0.7 { let u = (ph - 0.58) / 0.12; m.propAng = 1 - u * u }
+        else { m.propAng = 0 }
+        m.squash.target = ph < 0.58 ? 1 + 0.07 * m.propAng : (ph < 0.7 ? 1.02 : 0.95)
+        m.headDy.target = ph < 0.58 ? 0.8 * m.propAng : -0.6
+        m.lean.target = m.side * (ph >= 0.58 && ph < 0.8 ? 0.1 : 0.04)
+        if prev < 0.7 && ph >= 0.7 {
+            world.midAutumn.mortar?.squash = 1
+            m.squash.v -= 1.4
+            m.earA.v -= 7; m.earB.v += 7
+        }
+        if m.poundT > m.timer && ph > 0.9 {
+            m.poundT = -1; m.prop = 0; m.propAng = 0
+            m.walkTo = clampf(m.x - m.side * 34, lo, hi)
+            m.act = .walk; m.t = 0
+        }
+    }
+
+    /// A mooncake on the ground: hop over, sit up with it, nibble it away, then a binky.
+    fileprivate func rabbitNibble(_ m: Snowman, _ dt: Float) {
+        let ma = world.midAutumn
+        guard let id = m.cakeId, let i = ma.cakes.firstIndex(where: { $0.id == id }), ma.cakes[i].held || ma.cakes[i].surf === m.surf, m.standing else {
+            if let id = m.cakeId, let i = ma.cakes.firstIndex(where: { $0.id == id }), ma.cakes[i].held {
+                ma.cakes[i].held = false; ma.cakes[i].surf = nil; ma.cakes[i].v = V2(0, -40)
+            }
+            m.cakeId = nil; m.act = .idle; m.t = 0; m.timer = 1; m.poundT = -1; return
+        }
+        let c = ma.cakes[i]
+        let (lo, hi) = span(m)
+        let sideOf: Float = m.x <= c.p.x ? -1 : 1
+        var tx = c.p.x + sideOf * 10.5 * m.S
+        if tx < lo || tx > hi { tx = c.p.x - sideOf * 10.5 * m.S }
+        if m.poundT < 0 {
+            if abs(tx - m.x) > 2 || m.hopT >= 0 {
+                m.walkTo = tx
+                _ = walk(m, dt, hopLen: 18)
+                return
+            }
+            m.poundT = 0; m.timer = 1.2
+            m.side = c.p.x >= m.x ? 1 : -1
+        }
+        m.poundT += dt
+        m.facing.target = m.side * 0.3
+        m.squash.target = 1.04
+        // Picked up after a moment and held to the chest
+        if m.poundT > 0.35 {
+            m.prop = 1.25
+            ma.cakes[i].held = true
+            let hold = m.world(V2(m.side * m.bodyR * 0.45, m.bodyR * 0.75 * m.sy + 3.6))
+            let k = min(dt * 12, 1)
+            ma.cakes[i].p += (hold - ma.cakes[i].p) * k
+            ma.cakes[i].rot = sin(m.poundT * 2.3) * 0.08
+        } else {
+            m.prop = 1
+            m.headDy.target = -1.5
+        }
+        if m.poundT > 0.35 { m.headDy.target = -1.0 + sin(m.poundT * 20) * 0.4 }
+        m.look += (V2(m.side * 0.3, -0.8) - m.look) * min(dt * 6, 1)
+        m.timer -= dt
+        if m.timer <= 0 && m.poundT > 0.6 {
+            m.timer = 1.0
+            ma.cakes[i].bites += 1
+            sparkle(ma.cakes[i].p + V2(0, -6), n: 2, warm: true)
+            if ma.cakes[i].bites >= 4 {
+                m.cakeId = nil; m.poundT = -1; m.prop = 0
+                m.act = .binky; m.t = 0
+            }
+        }
+    }
+
+    /// The rabbit lantern overhead: sit up tall beneath it, paws raised.
+    fileprivate func rabbitGaze(_ m: Snowman, _ dt: Float) {
+        guard let l = world.midAutumn.lantern else { m.act = .idle; m.t = 0; m.timer = 1.5; m.prop = 0; return }
+        let (lo, hi) = span(m)
+        let tx = clampf(l.ball.x + m.gazeSlot * 16 * m.S, lo, hi)
+        if abs(tx - m.x) > 24 || m.hopT >= 0 {
+            m.walkTo = tx
+            m.rest = min(m.rest, 0.05)
+            _ = walk(m, dt, hopLen: abs(tx - m.x) > 80 ? 30 : 20)
+            m.prop = 0
+            return
+        }
+        m.side = l.ball.x >= m.x ? 1 : -1
+        m.facing.target = m.side * 0.3
+        m.prop = 1
+        m.squash.target = 1.08
+        m.headDy.target = 1
+    }
+
+    /// The happy leap: straight up, a twist in the air, ears every which way.
+    fileprivate func rabbitBinky(_ m: Snowman, _ dt: Float) {
+        let dur: Float = 0.62
+        let u = m.t / dur
+        if u < 0.18 {
+            m.squash.target = 0.8
+        } else if u < 1 {
+            let s = (u - 0.18) / 0.82
+            m.lift = 4 * 15 * s * (1 - s)
+            m.squash.target = s < 0.5 ? 1.14 : 1
+            m.lean.target = sin(s * .pi) * 0.55 * m.side
+            m.facing.target = -m.side * 0.7 * sin(s * .pi)
+            m.earA.target = 1.1; m.earB.target = -0.4
+            m.squint = 1
+        } else {
+            m.lift = 0
+            m.squash.x = min(m.squash.x, 0.88); m.squash.v -= 2.5
+            m.lean.target = 0
+            m.act = .idle; m.t = 0; m.timer = rng.r(1.5, 3)
+        }
     }
 }

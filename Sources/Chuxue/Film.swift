@@ -191,6 +191,25 @@ enum Film {
                 option = false
                 move(to: { V2(1180, 380) }, 0.8, arc: 10)
                 hold(5, stills: [0.6: "pop_a", 4.5: "pop_b"])
+            } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .midAutumn {
+                // The moon up, someone pounding mochi; a mooncake dropped by a rabbit; then the lantern walked along the Dock.
+                hold(8, stills: [3: "moon_a", 7.5: "moon_b"])
+                let r = world.cast.men.filter { $0.standing && $0.act != .pound }.min { abs($0.x - 640) < abs($1.x - 640) }
+                let rx = (r?.x ?? 640) + 46
+                move(to: { V2(rx, 590) }, 1.0, arc: 20)
+                option = true
+                hold(0.2)
+                world.userClick(at: V2(rx, 590))
+                option = false
+                move(to: { V2(rx + 160, 420) }, 0.8, arc: 10)
+                hold(7, stills: [1.5: "cake_a", 3: "cake_b", 4.5: "cake_c", 6.2: "cake_d"])
+                move(to: { V2(330, 600) }, 1.0, arc: 20)
+                option = true
+                hold(1)
+                move(to: { V2(900, 600) }, 6.0, arc: 12)
+                hold(2.5, stills: [0.5: "lan_a", 2.2: "lan_b"])
+                option = false
+                hold(2)
             } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil {
                 // The hand: a sparkler held in the open sky, then a few shells of your own.
                 hold(2)

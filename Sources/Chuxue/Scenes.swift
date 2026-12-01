@@ -27,11 +27,26 @@ enum SceneID: String, CaseIterable, Identifiable {
         case .sakura: return .petals
         case .autumn: return .leaves
         case .rain: return .rain
-        case .lunarNewYear, .qixi, .fireworks, .midAutumn: return .none
+        case .midAutumn: return .osmanthus
+        case .lunarNewYear, .qixi, .fireworks: return .none
         }
     }
 
-    enum Fall { case none, snow, petals, leaves, rain }
+    enum Fall {
+        case none, snow, petals, leaves, osmanthus, rain
+        /// Whether what falls heaps up on the Dock and the windows.
+        var piles: Bool { self == .snow || self == .petals || self == .leaves }
+        /// How many fall, relative to snow, in the far, middle and near layers.
+        var density: (Float, Float, Float) {
+            switch self {
+            case .snow: return (1, 1, 1)
+            case .petals: return (0.3, 0.28, 0.3)
+            case .leaves: return (0.14, 0.1, 0.12)
+            case .osmanthus: return (0.14, 0.12, 0)
+            case .none, .rain: return (0, 0, 0)
+            }
+        }
+    }
 
     /// What the heaps on the Dock and window tops are made of (the pile shader's material).
     var pileMaterial: Float {

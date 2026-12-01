@@ -7,7 +7,7 @@ struct SpriteGPU { var a: V4; var b: V4; var c: V4 }
 struct PileGPU { var p0: V4; var p1: V4; var p2: V4 }
 struct FigureGPU { var f0: V4; var f1: V4; var f2: V4; var f3: V4; var f4: V4; var f5: V4; var f6: V4; var f7: V4 = .zero }
 
-enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7, smoke = 8, beam = 9, veil = 10, lantern = 11, skyLantern = 12, cracker = 13, qing = 14, scroll = 15 }
+enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7, smoke = 8, beam = 9, veil = 10, lantern = 11, skyLantern = 12, cracker = 13, qing = 14, scroll = 15, moon = 16, rabbitLantern = 17, mortar = 18, mooncake = 19 }
 
 @inline(__always) func sprite(_ k: SK, _ p: V2, r: Float, a: Float, rot: Float = 0, seed: Float = 0,
                               w: Float = 0, c: V4 = V4(1, 1, 1, 0)) -> SpriteGPU {
@@ -251,6 +251,7 @@ final class World {
 
     lazy var fireworks = Fireworks(world: self)
     lazy var newYear = NewYear(world: self)
+    lazy var midAutumn = MidAutumn(world: self)
     var sound: Sfx?
     private(set) var scene: SceneID = Settings.shared.targetScene
     private var switching = false
@@ -324,6 +325,8 @@ final class World {
         newYear.active = scene == .lunarNewYear && settings.snowing
         newYear.lanternNight = SceneID.isLanternFestival(Date()) || ProcessInfo.processInfo.environment["CHUXUE_LANTERN"] != nil
         newYear.update(dt, pointer: cursor, held: playMode && scene == .lunarNewYear)
+        midAutumn.active = scene == .midAutumn && settings.snowing
+        midAutumn.update(dt, pointer: cursor, held: playMode && scene == .midAutumn)
         fireworks.update(dt)
         buildFrame()
     }
@@ -345,6 +348,8 @@ final class World {
             fireworks.launch([.kiku, .botan, .henka, .ring, .kamuro].randomElement()!, to: p, size: rng.r(0.7, 1.0))
         } else if scene == .lunarNewYear {
             newYear.firecrackers(at: p)
+        } else if scene == .midAutumn {
+            midAutumn.dropCake(at: p)
         } else {
             cast.userThrow(at: p)
         }
@@ -359,6 +364,7 @@ final class World {
         for s in surfaces { for i in s.h.indices { s.h[i] = 0 } }
         fireworks.reset()
         newYear.reset()
+        midAutumn.reset()
         cast.reset()
     }
 
@@ -373,7 +379,7 @@ final class World {
         if flags == .option {
             if optionSince < 0 { optionSince = now }
         } else { optionSince = -1 }
-        let canPlay = scene.hasSnowmen ? settings.snowmen : (scene == .fireworks || scene == .lunarNewYear)
+        let canPlay = scene.hasSnowmen ? settings.snowmen : [.fireworks, .lunarNewYear, .midAutumn].contains(scene)
         playMode = optionSince >= 0 && now - optionSince > 0.12 && canPlay && fade > 0.5
     }
 
@@ -495,8 +501,9 @@ final class World {
         }
     }
 
-    private func prefill(_ s: Surface, mean: Float) {
-        guard scene.fall == .snow else { return }
+    private func prefill(_ s: Surface, mean m0: Float) {
+        guard scene.fall.piles else { return }
+        let mean = scene.fall == .snow ? m0 : m0 * 0.35
         let seed = rng.r(0, 50)
         for i in 0..<s.n {
             let x = Float(i)
@@ -666,6 +673,25 @@ final class World {
         let y = anywhere ? rng.r(minY - 30, maxY) : minY - rng.r(4, 70)
         var f = Flake(p: V2(x, y), v: .zero, fall: 0, size: 0, alpha: 0, layer: layer, kind: 0,
                       phase: rng.r(0, 6.28), sway: 0, swayF: 0, rot: rng.r(0, 6.28), spin: rng.r(-1.2, 1.2), seed: rng.f())
+        if scene.fall != .snow {
+            // Petals, leaves and osmanthus tumble (spin drives the flip), drift wider, fall slower.
+            let kind: UInt8 = scene.fall == .petals ? 4 : (scene.fall == .leaves ? 5 : 6)
+            f.kind = kind
+            f.spin = rng.r(1.2, 3.2) * rng.sign()
+            switch (scene.fall, layer) {
+            case (.petals, 0): f.size = rng.r(2.2, 3.4); f.fall = rng.r(16, 26); f.alpha = rng.r(0.45, 0.7); f.sway = rng.r(6, 14)
+            case (.petals, 1): f.size = rng.r(4.6, 7.6); f.fall = rng.r(26, 44); f.alpha = rng.r(0.9, 1); f.sway = rng.r(14, 30)
+            case (.petals, _): f.size = rng.r(13, 20); f.fall = rng.r(60, 90); f.alpha = rng.r(0.45, 0.65); f.sway = rng.r(20, 40)
+            case (.leaves, 0): f.size = rng.r(3.4, 5.2); f.fall = rng.r(20, 32); f.alpha = rng.r(0.5, 0.75); f.sway = rng.r(6, 14)
+            case (.leaves, 1): f.size = rng.r(8, 13); f.fall = rng.r(34, 58); f.alpha = 1; f.sway = rng.r(16, 34)
+            case (.leaves, _): f.size = rng.r(20, 28); f.fall = rng.r(70, 110); f.alpha = rng.r(0.5, 0.7); f.sway = rng.r(24, 44)
+            case (_, 0): f.size = rng.r(1.6, 2.4); f.fall = rng.r(12, 20); f.alpha = rng.r(0.45, 0.7); f.sway = rng.r(4, 9)
+            default: f.size = rng.r(2.8, 4.2); f.fall = rng.r(18, 32); f.alpha = rng.r(0.85, 1); f.sway = rng.r(8, 18)
+            }
+            f.swayF = rng.r(0.3, 0.7)
+            f.v = V2(wind * 0.6, f.fall)
+            return f
+        }
         switch layer {
         case 0:
             f.size = rng.r(0.9, 2.1); f.fall = rng.r(20, 38); f.alpha = rng.r(0.32, 0.7); f.sway = rng.r(3, 9); f.swayF = rng.r(0.4, 0.9)
@@ -685,8 +711,9 @@ final class World {
     private var targets: (Int, Int, Int) {
         let a = Float(settings.amount)
         let area = desk.screens.reduce(Float(0)) { $0 + Float($1.width * $1.height) } / (1920 * 1080)
-        let on: Float = settings.snowing && scene.fall == .snow ? 1 : 0
-        return (Int((260 + 1500 * a) * area * on), Int((80 + 640 * a) * area * on), Int((3 + 26 * a) * area * on))
+        let on: Float = settings.snowing ? 1 : 0
+        let d = scene.fall.density
+        return (Int((260 + 1500 * a) * area * on * d.0), Int((80 + 640 * a) * area * on * d.1), Int((3 + 26 * a) * area * on * d.2))
     }
 
     private func updateFlakes(_ dt: Float) {
@@ -730,7 +757,15 @@ final class World {
             var dead = f.p.y > maxY + 30 || f.p.x < minX - 160 || f.p.x > maxX + 160
             if !dead && f.layer == 1, let (s, _) = landing(x: f.p.x, y0: y0, y1: f.p.y) {
                 let sz = f.kind == 1 ? f.size * 0.42 : f.size
-                s.deposit(f.p.x, area: sz * sz * K, width: max(sz * 1.3, 2))
+                let k: Float
+                switch f.kind {
+                case 0, 1, 2: k = scene.fall == .snow ? K : 0
+                case 3: k = K
+                case 4: k = 0.12
+                case 5: k = 0.08
+                default: k = 0
+                }
+                if k > 0 { s.deposit(f.p.x, area: sz * sz * k, width: max(sz * 1.3, 2)) }
                 dead = true
             }
             if dead {
@@ -781,6 +816,7 @@ final class World {
         gStars = fireworks.stars
         fireworks.emitHand(&gGlass, pointer: cursor, fade: fade)
         newYear.emit(sky: &gSky, front: &gFront, glass: &gGlass, pointer: cursor, fade: fade)
+        midAutumn.emit(sky: &gSky, front: &gFront, glass: &gGlass, fade: fade)
         if settings.lights && scene.hasLights, let d = dockSurf { emitLights(d) }
         cast.emit(back: &gBack, figures: &gFigures, front: &gFront, glass: &gGlass)
 
