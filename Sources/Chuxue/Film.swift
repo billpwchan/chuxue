@@ -1,0 +1,321 @@
+import AppKit
+import Metal
+
+/// `CHUXUE_FILM=<dir>` films a scripted scene offscreen: the real world, cast and shaders on a
+/// staged 1280×800 desktop (wallpaper, two app windows, a Dock of system icons, the menu bar and
+/// the pointer), stepped at exactly 60 fps and piped to ffmpeg. Inputs, from scripts/film.sh:
+/// <dir>/wallpaper.png, <dir>/win_notes.png, <dir>/win_terminal.png.
+enum Film {
+    static let W: CGFloat = 1280, H: CGFloat = 800, S: CGFloat = 2
+    static let fps = 60.0
+
+    static func run(dir: String) -> Never {
+        guard let r = Renderer() else { fail("no Metal") }
+        rng = RNG(seed: UInt64(ProcessInfo.processInfo.environment["CHUXUE_FILM_SEED"] ?? "7") ?? 7)
+        let world = World()
+
+        let screen = CGRect(x: 0, y: 0, width: W, height: H)
+        let menuBar: CGFloat = 25
+        let apps = ["com.apple.finder", "com.apple.Safari", "com.apple.MobileSMS", "com.apple.mail", "com.apple.Maps", "com.apple.Photos",
+                    "com.apple.FaceTime", "com.apple.iCal", "com.apple.Notes", "com.apple.Music", "com.apple.AppStore", "com.apple.systempreferences",
+                    "com.apple.Terminal"]
+        let running: Set<Int> = [0, 8, 12]
+        let tile: CGFloat = 60
+        let pitch = tile * 1.0397, sep = tile * 0.468
+        let dockW = CGFloat(apps.count + 1) * pitch + sep + 5
+        let platter = CGRect(x: (W - dockW) / 2, y: H - 8 - tile * 1.2, width: dockW, height: tile * 1.2)
+
+        var notes = CGRect(x: 64, y: 96, width: 520, height: 340)
+        var term = CGRect(x: 500, y: 250, width: 500, height: 270)
+        func stage() {
+            world.desk.stage(screens: [screen], menuBar: menuBar, dock: platter,
+                             windows: [Win(id: 2, rect: term), Win(id: 1, rect: notes)])
+        }
+        stage()
+        world.screensChanged()
+
+        // Inputs
+        func load(_ name: String) -> NSImage {
+            guard let i = NSImage(contentsOfFile: "\(dir)/\(name)") else { fail("missing \(dir)/\(name)") }
+            return i
+        }
+        let wallpaper = load("wallpaper.png"), notesImg = load("win_notes.png"), termImg = load("win_terminal.png")
+
+        let pw = Int(W * S), ph = Int(H * S)
+        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+        let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: pw * 4, space: cs,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        ctx.translateBy(x: 0, y: CGFloat(ph)); ctx.scaleBy(x: S, y: -S)
+        ctx.interpolationQuality = .high
+        let ns = NSGraphicsContext(cgContext: ctx, flipped: true)
+        NSGraphicsContext.current = ns
+
+        let dockImg = renderDock(apps: apps, running: running, platter: platter, tile: tile, pitch: pitch, sep: sep, wallpaper: wallpaper)
+        let menuImg = renderMenuBar(height: menuBar)
+
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: pw, height: ph, mipmapped: false)
+        desc.usage = [.renderTarget, .shaderRead]
+        desc.storageMode = .shared
+        let tex = r.device.makeTexture(descriptor: desc)!
+        let arena = FrameArena(device: r.device)
+        let region = MTLRegionMake2D(0, 0, pw, ph)
+
+        // Pointer state and the script
+        var cur = V2(Float(W) + 60, Float(H) * 0.55)
+        var down = false, option = false
+        var t = 1000.0
+        func step() {
+            world.scripted = (cur, option, down)
+            t += 1 / fps
+            world.advance(to: t)
+        }
+
+        // Warm up: let the piles settle and the cast arrive.
+        let warm = Double(ProcessInfo.processInfo.environment["CHUXUE_FILM_WARM"] ?? "45") ?? 45
+        for _ in 0..<Int(warm * fps) { step() }
+
+        let ffmpeg = Process()
+        ffmpeg.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["FFMPEG"] ?? "/opt/homebrew/bin/ffmpeg")
+        ffmpeg.arguments = ["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "\(pw)x\(ph)", "-r", "60", "-i", "-",
+                            "-c:v", "libx264", "-preset", "slow", "-crf", "12", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                            "\(dir)/film.mp4"]
+        let pipe = Pipe()
+        ffmpeg.standardInput = pipe
+        do { try ffmpeg.run() } catch { fail("ffmpeg: \(error)") }
+        let sink = pipe.fileHandleForWriting
+
+        func render(still: String? = nil) {
+            // desktop under the overlay
+            NSColor.black.setFill(); NSRect(x: 0, y: 0, width: W, height: H).fill()
+            wallpaper.draw(in: NSRect(x: 0, y: 0, width: W, height: H), from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+            drawWindow(notesImg, notes)
+            drawWindow(termImg, term)
+            dockImg.draw(in: NSRect(x: 0, y: 0, width: W, height: H), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            ctx.flush()
+            tex.replace(region: region, mipmapLevel: 0, withBytes: ctx.data!, bytesPerRow: pw * 4)
+
+            let rpd = MTLRenderPassDescriptor()
+            rpd.colorAttachments[0].texture = tex
+            rpd.colorAttachments[0].loadAction = .load
+            rpd.colorAttachments[0].storeAction = .store
+            let cb = r.queue.makeCommandBuffer()!
+            let enc = cb.makeRenderCommandEncoder(descriptor: rpd)!
+            r.encode(world, into: enc, arena: arena, rect: screen, scale: Float(S))
+            enc.endEncoding()
+            cb.commit()
+            cb.waitUntilCompleted()
+            tex.getBytes(ctx.data!, bytesPerRow: pw * 4, from: region, mipmapLevel: 0)
+
+            // the menu bar and the pointer sit above the overlay
+            menuImg.draw(in: NSRect(x: 0, y: 0, width: W, height: menuBar), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            let arrow = NSCursor.arrow
+            let a = arrow.image
+            a.draw(in: NSRect(x: CGFloat(cur.x) - arrow.hotSpot.x, y: CGFloat(cur.y) - arrow.hotSpot.y, width: a.size.width, height: a.size.height),
+                   from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            ctx.flush()
+            sink.write(Data(bytesNoCopy: ctx.data!, count: pw * ph * 4, deallocator: .none))
+            if let still, let img = ctx.makeImage() {
+                let rep = NSBitmapImageRep(cgImage: img)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(still).png"))
+            }
+        }
+
+        func drawWindow(_ img: NSImage, _ rect: CGRect) {
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: -16), blur: 46, color: CGColor(gray: 0, alpha: 0.55))
+            img.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            ctx.restoreGState()
+        }
+
+        // Timeline helpers. Each segment runs for `dur` seconds and gets eased progress.
+        var clock = 0.0
+        func ease(_ x: Double) -> Double { x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2 }
+        func hold(_ dur: Double, stills: [Double: String] = [:]) {
+            let n = Int(dur * fps)
+            for i in 0..<n {
+                step()
+                let s = stills.first { Int($0.key * fps) == i }?.value
+                render(still: s)
+            }
+            clock += dur
+        }
+        func move(to target: @escaping () -> V2, _ dur: Double, arc: Float = 0, during: ((Double) -> Void)? = nil) {
+            let from = cur
+            let n = max(Int(dur * fps), 1)
+            for i in 1...n {
+                let k = Float(ease(Double(i) / Double(n)))
+                let to = target()
+                cur = from + (to - from) * k + V2(0, -arc * 4 * k * (1 - k))
+                during?(Double(k))
+                step()
+                render()
+            }
+            clock += dur
+        }
+        func snowman(nearX x: Float, onStage: Bool = true) -> Snowman? {
+            world.cast.men.filter { $0.standing && (!onStage || $0.surf === world.stage) }
+                .min { abs($0.x - x) < abs($1.x - x) }
+        }
+
+        func follow(_ target: @escaping () -> V2, _ dur: Double) {
+            for _ in 0..<max(Int(dur * fps), 1) { cur = target(); step(); render() }
+            clock += dur
+        }
+
+        // 0 — snow on a quiet desk, then the pointer comes in over a snowman on the Dock
+        hold(1.2)
+        guard let first = snowman(nearX: Float(platter.minX + platter.width * 0.3)) else { fail("no snowman on the Dock") }
+        move(to: { first.headCenter + V2(1, -1) }, 1.4)
+        follow({ first.headCenter + V2(1, -1) }, 0.6)
+        // 1 — pick it up and set it down on the terminal's title bar
+        down = true
+        if !world.cast.grab(at: cur) && !world.cast.grab(at: first.bodyCenter) { fail("grab missed \(first.id) at \(cur)") }
+        move(to: { V2(Float(term.minX) + 72, Float(term.minY) - 56) }, 1.3, arc: 50)
+        move(to: { V2(Float(term.minX) + 74, Float(term.minY) - 50) }, 0.25)
+        down = false
+        world.cast.release()
+        // 2 — take the window by its title bar and walk it across the desk; the snow and the snowman ride along
+        move(to: { V2(Float(term.minX) + 130, Float(term.minY) + 13) }, 0.9)
+        hold(0.3)
+        down = true
+        let start = term.origin
+        move(to: { V2(Float(term.minX) + 130, Float(term.minY) + 13) }, 1.5) { k in
+            term.origin = CGPoint(x: start.x + 170 * k, y: start.y - 30 * k)
+            stage()
+        }
+        // 3 — a flick: the pile and its passenger come off
+        var base = term.origin
+        let rider = first.x - Float(term.minX) < Float(term.maxX) - first.x ? CGFloat(-1) : 1
+        log("rider \(first.id) x=\(Int(first.x)) act=\(first.act) window \(Int(term.minX))…\(Int(term.maxX)) flick \(rider)")
+        for f: (dx: CGFloat, dur: Double) in [(140 * rider, 0.1), (-140 * rider, 0.12), (0, 0.35)] {
+            let from = base
+            move(to: { V2(Float(term.minX) + 130, Float(term.minY) + 13) }, f.dur) { k in
+                term.origin = CGPoint(x: from.x + f.dx * k, y: from.y)
+                stage()
+            }
+            base = term.origin
+        }
+        down = false
+        hold(1.0)
+        // 4 — hold ⌥ and throw one at a snowman on the Dock; it answers at the glass
+        guard let target = snowman(nearX: Float(platter.maxX - platter.width * 0.22)) else { fail("no target") }
+        for m in world.cast.men { log("man \(m.id) x=\(Int(m.x)) y=\(Int(m.y)) act=\(m.act) onStage=\(m.surf === world.stage)") }
+        move(to: { target.headCenter + V2(0, 4) }, 1.2)
+        option = true
+        follow({ target.headCenter + V2(0, 4) }, 0.25)
+        world.cast.userThrow(at: cur)
+        follow({ target.headCenter + V2(0, 4) }, 0.25)
+        option = false
+        move(to: { V2(Float(W) * 0.64, Float(H) * 0.32) }, 1.4)
+        hold(6.5, stills: [4.2: "still_splat"])
+
+        sink.closeFile()
+        ffmpeg.waitUntilExit()
+        print("\(dir)/film.mp4  \(String(format: "%.1f", clock)) s")
+        exit(0)
+    }
+
+    private static func renderDock(apps: [String], running: Set<Int>, platter: CGRect, tile: CGFloat, pitch: CGFloat, sep: CGFloat,
+                                   wallpaper: NSImage) -> NSImage {
+        NSImage(size: NSSize(width: W, height: H), flipped: true) { _ in
+            let g = NSGraphicsContext.current!.cgContext
+            let radius = platter.height * 0.36
+            let path = CGPath(roundedRect: platter, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            // shadow, then frosted glass over a blurred copy of what is behind it
+            g.saveGState()
+            g.setShadow(offset: CGSize(width: 0, height: 8), blur: 26, color: CGColor(gray: 0, alpha: 0.32))
+            g.addPath(path); g.setFillColor(CGColor(gray: 0, alpha: 0.2)); g.fillPath()
+            g.restoreGState()
+            g.saveGState()
+            g.addPath(path); g.clip()
+            if let cg = wallpaper.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                let ci = CIImage(cgImage: cg).clampedToExtent().applyingFilter("CIGaussianBlur", parameters: ["inputRadius": 36])
+                    .cropped(to: CIImage(cgImage: cg).extent)
+                if let blurred = CIContext().createCGImage(ci, from: CIImage(cgImage: cg).extent) {
+                    NSImage(cgImage: blurred, size: NSSize(width: W, height: H)).draw(in: NSRect(x: 0, y: 0, width: W, height: H))
+                }
+            }
+            g.setFillColor(CGColor(srgbRed: 0.85, green: 0.9, blue: 1, alpha: 0.2)); g.fill(platter)
+            g.restoreGState()
+            g.addPath(path); g.setStrokeColor(CGColor(gray: 1, alpha: 0.28)); g.setLineWidth(1); g.strokePath()
+            let inner = CGPath(roundedRect: platter.insetBy(dx: 1, dy: 1), cornerWidth: radius - 1, cornerHeight: radius - 1, transform: nil)
+            g.saveGState()
+            g.addPath(inner); g.clip()
+            g.setStrokeColor(CGColor(gray: 1, alpha: 0.35)); g.setLineWidth(1)
+            g.move(to: CGPoint(x: platter.minX + radius, y: platter.minY + 1.5)); g.addLine(to: CGPoint(x: platter.maxX - radius, y: platter.minY + 1.5)); g.strokePath()
+            g.restoreGState()
+
+            var x = platter.minX + 2.5
+            let iy = platter.midY - tile / 2 - 1
+            func icon(_ img: NSImage, dot: Bool) {
+                img.draw(in: NSRect(x: x + (pitch - tile) / 2, y: iy, width: tile, height: tile))
+                if dot {
+                    g.setFillColor(CGColor(gray: 1, alpha: 0.8))
+                    g.fillEllipse(in: CGRect(x: x + pitch / 2 - 1.6, y: platter.maxY - 5.5, width: 3.2, height: 3.2))
+                }
+                x += pitch
+            }
+            for (i, id) in apps.enumerated() {
+                guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { continue }
+                icon(NSWorkspace.shared.icon(forFile: url.resolvingSymlinksInPath().path), dot: running.contains(i))
+            }
+            g.setStrokeColor(CGColor(gray: 1, alpha: 0.3)); g.setLineWidth(1)
+            g.move(to: CGPoint(x: x + sep / 2, y: platter.minY + 10)); g.addLine(to: CGPoint(x: x + sep / 2, y: platter.maxY - 10)); g.strokePath()
+            x += sep
+            let trash = NSImage(named: NSImage.trashEmptyName) ?? NSWorkspace.shared.icon(for: .folder)
+            icon(trash, dot: false)
+            return true
+        }
+    }
+
+    private static func renderMenuBar(height: CGFloat) -> NSImage {
+        NSImage(size: NSSize(width: W, height: height), flipped: true) { _ in
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor(white: 0, alpha: 0.35); shadow.shadowBlurRadius = 3; shadow.shadowOffset = NSSize(width: 0, height: -0.5)
+            func text(_ s: String, _ x: CGFloat, bold: Bool = false) -> CGFloat {
+                let a: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13, weight: bold ? .bold : .medium),
+                                                        .foregroundColor: NSColor.white, .shadow: shadow]
+                let str = NSAttributedString(string: s, attributes: a)
+                str.draw(at: NSPoint(x: x, y: (height - str.size().height) / 2))
+                return str.size().width
+            }
+            func symbol(_ name: String, _ x: CGFloat, size: CGFloat = 13) -> CGFloat {
+                let cfg = NSImage.SymbolConfiguration(pointSize: size, weight: .medium).applying(.init(paletteColors: [.white]))
+                guard let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) else { return 0 }
+                img.draw(in: NSRect(x: x, y: (height - img.size.height) / 2, width: img.size.width, height: img.size.height))
+                return img.size.width
+            }
+            var x: CGFloat = 20
+            x += symbol("applelogo", x, size: 14) + 20
+            x += text("Notes", x, bold: true) + 20
+            for item in ["File", "Edit", "Format", "View", "Window", "Help"] { x += text(item, x) + 20 }
+
+            var r = W - 16
+            let clock = NSAttributedString(string: "Thu 24 Dec  21:41", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)])
+            r -= clock.size().width; _ = text("Thu 24 Dec  21:41", r)
+            r -= 34; _ = symbol("switch.2", r)
+            r -= 32; _ = symbol("magnifyingglass", r)
+            r -= 34; _ = symbol("wifi", r)
+            r -= 40; _ = symbol("battery.75percent", r, size: 12)
+            r -= 32
+            let flake = MenuIcon.make()
+            flake.isTemplate = false
+            let tinted = NSImage(size: flake.size, flipped: false) { rect in
+                flake.draw(in: rect)
+                NSColor.white.set(); rect.fill(using: .sourceAtop)
+                return true
+            }
+            tinted.draw(in: NSRect(x: r, y: (height - 18) / 2, width: 18, height: 18))
+            return true
+        }
+    }
+
+    private static func log(_ msg: String) {
+        FileHandle.standardError.write("film: \(msg)\n".data(using: .utf8)!)
+    }
+
+    private static func fail(_ msg: String) -> Never {
+        FileHandle.standardError.write("film: \(msg)\n".data(using: .utf8)!)
+        exit(1)
+    }
+}

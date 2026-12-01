@@ -1,0 +1,1131 @@
+import AppKit
+import simd
+
+enum Target {
+    case snowman(Snowman)
+    case glass
+}
+
+final class Ball {
+    var p: V2
+    var r: Float
+    var rot: Float = 0
+    weak var surf: Surface?
+    var carried = false
+    var age: Float = 0
+    init(p: V2, r: Float, surf: Surface?) { self.p = p; self.r = r; self.surf = surf }
+}
+
+final class Hat {
+    var p: V2
+    var v: V2
+    var rot: Float
+    var vr: Float
+    let type: Int
+    let headR: Float
+    weak var owner: Snowman?
+    var resting = false
+    weak var surf: Surface?
+    var age: Float = 0
+    init(p: V2, v: V2, rot: Float, vr: Float, type: Int, headR: Float, owner: Snowman) {
+        self.p = p; self.v = v; self.rot = rot; self.vr = vr; self.type = type; self.headR = headR; self.owner = owner
+    }
+}
+
+struct Shot {
+    enum Kind { case arc, toGlass, fromViewer }
+    var kind: Kind
+    var p: V2
+    var v: V2 = .zero
+    var r: Float
+    var t: Float = 0
+    var T: Float
+    var start: V2
+    var end: V2
+    weak var thrower: Snowman?
+    var chain: Int
+    var rot: Float = 0
+    weak var lock: Snowman?
+}
+
+struct Splat { var p: V2; var r: Float; var life: Float; var maxLife: Float; var seed: Float; var vy: Float = 0; var age: Float = 0 }
+struct Star { var p: V2; var v: V2; var r: Float; var life: Float; var maxLife: Float; var c: V4 }
+
+final class Project {
+    var stage = 0
+    var body: Ball?
+    var head: Ball?
+    var dir: Float
+    var targetBody: Float
+    var targetHead: Float
+    var rolled: Float = 0
+    var t: Float = 0
+    init(dir: Float, targetBody: Float, targetHead: Float) { self.dir = dir; self.targetBody = targetBody; self.targetHead = targetHead }
+}
+
+final class Snowman {
+    enum Act { case rise, idle, walk, scoop, windup, recoil, dizzy, carried, air, offstage, fetchHat, build, wave, sink }
+
+    let id: Int
+    var x: Float
+    var y: Float
+    var groundY: Float
+    weak var surf: Surface?
+    var v = V2(0, 0)
+    var bodyR: Float
+    var headR: Float
+    var hat: Int
+    var hatOn = true
+    var scarf: Int
+    let seed: Float
+    static let K: Float = 1.3
+    var scale: Float = 1
+    var S: Float { scale * Snowman.K }
+    var alpha: Float = 1
+    var wake: Float = 1
+
+    var side: Float = 1
+    var facing = Spring(0, k: 70, d: 13)
+    var squash = Spring(1, k: 340, d: 12)
+    var headDx = Spring(0, k: 210, d: 10)
+    var headDy = Spring(0, k: 230, d: 11)
+    var lean = Spring(0, k: 150, d: 10)
+    var armF = Spring(-0.45, k: 170, d: 13)
+    var armB = Spring(-0.45, k: 170, d: 13)
+    var blink: Float = 0
+    var blinkTimer: Float = 2
+    var squint: Float = 0
+    var mouth: Float = 0.6
+    var look = V2(0, 0)
+    var held: Float = 0
+    var tail: Float = 0
+    var armsFront = false
+
+    var act: Act = .idle
+    var t: Float = 0
+    var timer: Float = 2
+    var walkTo: Float = 0
+    var hopT: Float = -1
+    var hopFrom: Float = 0
+    var hopTo: Float = 0
+    var hopH: Float = 5
+    var hopDur: Float = 0.36
+    var rest: Float = 0
+    var lift: Float = 0
+    var target: Target?
+    var grudge: Target?
+    var chain = 0
+    var project: Project?
+    var homeTimer: Float = 0
+    var lastThrow: Float = -100
+
+    init(id: Int, x: Float, surf: Surface, bodyR: Float, headR: Float, hat: Int, scarf: Int) {
+        self.id = id; self.x = x; self.surf = surf
+        self.bodyR = bodyR; self.headR = headR; self.hat = hat; self.scarf = scarf
+        self.seed = rng.r(0, 100)
+        let gy = surf.topAt(x) + 1.3
+        self.y = gy; self.groundY = gy
+        self.side = rng.sign()
+    }
+
+    var busy: Bool {
+        switch act { case .idle, .walk, .wave: return project != nil; default: return true }
+    }
+    var standing: Bool {
+        switch act { case .carried, .air, .offstage, .rise, .sink: return false; default: return true }
+    }
+
+    // Local (y up) to world (y down) about the ground contact, matching the shader.
+    func world(_ l: V2) -> V2 {
+        let c = cos(lean.x), s = sin(lean.x)
+        let r = V2(c * l.x - s * l.y, s * l.x + c * l.y)
+        return V2(x + r.x * S, y - r.y * S)
+    }
+    var sy: Float { squash.x }
+    var sx: Float { 1 / sqrt(max(squash.x, 0.4)) }
+    var bodyCenter: V2 { world(V2(0, bodyR * sy)) }
+    var headCenter: V2 { world(V2(headDx.x, 2 * bodyR * sy + headR * 0.72 + headDy.x)) }
+    var headTop: V2 { world(V2(headDx.x, 2 * bodyR * sy + headR * 1.6 + headDy.x)) }
+    func hand(_ s: Float) -> V2 {
+        let ang = s == side ? armF.x : armB.x
+        let sh = V2(s * bodyR * sx * 0.62, bodyR * sy * 1.38)
+        let L = bodyR * 1.35
+        return world(sh + V2(s * cos(ang), sin(ang)) * L)
+    }
+
+    func hits(_ p: V2, pad: Float) -> Bool {
+        simd_distance(p, bodyCenter) < bodyR * S + pad || simd_distance(p, headCenter) < headR * S + pad
+    }
+}
+
+final class Cast {
+    unowned let world: World
+    var men: [Snowman] = []
+    var balls: [Ball] = []
+    var hats: [Hat] = []
+    var shots: [Shot] = []
+    var splats: [Splat] = []
+    var stars: [Star] = []
+    private var nextId = 1
+    private var births: [Float] = []
+    private var clock: Float = 0
+    private let demo = ProcessInfo.processInfo.environment["CHUXUE_DEMO"] != nil
+    private var nextFight: Float = 14
+    private var nextBuild: Float = 22
+    private var inviteCooldown: Float = 8
+    private var still: Float = 0
+    private var grabbed: Snowman?
+    private var grabOffset = V2(0, 0)
+    private var wasOn = false
+
+    static let scarves: [V4] = [
+        V4(0.78, 0.13, 0.14, 1), V4(0.93, 0.66, 0.16, 1), V4(0.13, 0.44, 0.30, 1),
+        V4(0.16, 0.27, 0.56, 1), V4(0.93, 0.91, 0.84, 1), V4(0.55, 0.20, 0.36, 1),
+    ]
+
+    init(world: World) { self.world = world }
+
+    var maxPop: Int {
+        guard let s = world.stage else { return 0 }
+        return Int(clampf(Float(s.n) / 280, 2, 6))
+    }
+
+    // MARK: Update
+
+    func update(_ dt: Float) {
+        clock += dt
+        let on = world.settings.snowmen && world.settings.snowing && world.stage != nil
+        if on && !wasOn {
+            births = [0.9, 1.6, 2.3].map { clock + $0 }
+            nextFight = clock + (demo ? 5 : 14); nextBuild = clock + (demo ? 4 : 24)
+        }
+        if !on && wasOn {
+            births = []
+            for m in men where m.act != .sink { m.act = .sink; m.t = 0; m.project = nil }
+            for b in balls { world.stage?.deposit(b.p.x, area: .pi * b.r * b.r * 0.5, width: b.r * 2) }
+            balls = []
+        }
+        wasOn = on
+
+        if on, let first = births.first, clock >= first {
+            births.removeFirst()
+            if men.count < maxPop { spawnRising() }
+        }
+
+        for m in men { updateMan(m, dt) }
+        men.removeAll { ($0.act == .sink && $0.t > 1.1) }
+        updateBalls(dt)
+        updateHats(dt)
+        updateShots(dt)
+        updateSplats(dt)
+        if on { direct(dt) }
+        if let path = statePath, clock - lastDump > 0.25 {
+            lastDump = clock
+            let lines = men.map { m in "\(m.id) \(Int(m.x)) \(Int(m.y)) \(m.act) \(m.project?.stage ?? -1) hat=\(m.hatOn)" }
+            let surfs = world.winSurf.values.map { s in "surf \(s.id) x0=\(Int(s.x0)) y=\(Int(s.y)) n=\(s.n) snow=\(Int(s.totalSnow)) maxh=\(String(format: "%.1f", s.h.max() ?? 0)) rank=\(s.rank) vis=\(s.vis.reduce(0) { $0 + Int($1) })" }
+            try? (lines + ["balls \(balls.count) shots \(shots.count) splats \(splats.count) clumps \(world.clumps.count)"] + surfs).joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
+        }
+    }
+    private let statePath = ProcessInfo.processInfo.environment["CHUXUE_STATE"]
+    private var lastDump: Float = 0
+
+    private func spawnRising(at x: Float? = nil, bodyR: Float? = nil) {
+        guard let s = world.stage else { return }
+        let lo = s.x0 + 40, hi = s.x1 - 40
+        guard hi > lo else { return }
+        var px = x ?? rng.r(lo, hi)
+        if x == nil {
+            for _ in 0..<12 {
+                if men.allSatisfy({ abs($0.x - px) > 120 }) { break }
+                px = rng.r(lo, hi)
+            }
+        }
+        let used = Set(men.map { $0.scarf })
+        var scarf = rng.i(Cast.scarves.count)
+        for _ in 0..<6 where used.contains(scarf) { scarf = rng.i(Cast.scarves.count) }
+        let usedHats = men.map { $0.hat }
+        var hat = rng.i(5)
+        for _ in 0..<4 where usedHats.filter({ $0 == hat }).count > 0 { hat = rng.i(5) }
+        let br = bodyR ?? rng.r(9.4, 10.8)
+        let m = Snowman(id: nextId, x: px, surf: s, bodyR: br, headR: br * rng.r(0.7, 0.78), hat: hat, scarf: scarf)
+        nextId += 1
+        m.act = .rise; m.t = 0; m.scale = 0.05; m.wake = 0
+        men.append(m)
+        world.burst(V2(px, s.topAt(px)), n: 8, speed: 45, r: 4)
+    }
+
+    // MARK: Director
+
+    private func direct(_ dt: Float) {
+        let idle = men.filter { !$0.busy && $0.standing }
+        // Fights
+        if clock > nextFight {
+            nextFight = clock + rng.r(40, 90)
+            let pairs = idle.flatMap { a in idle.filter { $0 !== a && $0.surf === a.surf && abs($0.x - a.x) > 60 && abs($0.x - a.x) < 460 }.map { (a, $0) } }
+            if let (a, b) = pairs.randomElement() {
+                startThrow(a, at: .snowman(b), chain: 0)
+            }
+        }
+        // Building
+        if clock > nextBuild {
+            nextBuild = clock + rng.r(60, 120)
+            let building = men.contains { $0.project != nil }
+            if !building, men.count + 0 < maxPop, let s = world.stage, let a = idle.filter({ $0.surf === s }).randomElement() {
+                let room = s.x1 - s.x0
+                if room > 300 {
+                    let dir: Float = a.x - s.x0 < room / 2 ? 1 : -1
+                    let br = rng.r(8.6, 10.6)
+                    a.project = Project(dir: dir, targetBody: br * Snowman.K, targetHead: br * Snowman.K * rng.r(0.7, 0.78))
+                    a.act = .build; a.t = 0
+                }
+            }
+        }
+        // Invitation: the cursor rests near a snowman.
+        inviteCooldown -= dt
+        let c = world.cursor
+        let near = men.filter { $0.standing && simd_distance($0.headCenter, c) < 120 }
+        if !near.isEmpty && simd_length(world.cursorV) < 45 && !world.playMode { still += dt } else { still = 0 }
+        if still > 2.2, inviteCooldown <= 0, let m = near.filter({ !$0.busy }).min(by: { simd_distance($0.headCenter, c) < simd_distance($1.headCenter, c) }) {
+            inviteCooldown = 24
+            still = 0
+            startThrow(m, at: .glass, chain: 0)
+        }
+    }
+
+    private func startThrow(_ m: Snowman, at target: Target, chain: Int) {
+        dlog("startThrow \(m.id) -> \(target) chain \(chain)")
+        m.project = nil
+        m.target = target
+        m.chain = chain
+        if case .snowman(let o) = target {
+            m.side = o.x >= m.x ? 1 : -1
+            if !o.busy && o.standing && o.act != .carried {
+                if o.act == .walk { o.hopT = -1; o.lift = 0 }
+                o.act = .idle; o.t = 0; o.timer = 3.2
+                o.side = m.x >= o.x ? 1 : -1
+                o.facing.target = o.side * 0.55
+            }
+        }
+        if case .glass = target { m.side = world.cursor.x >= m.x ? 1 : -1 }
+        m.facing.target = m.side * 0.8
+        m.act = .scoop; m.t = 0
+    }
+
+    // MARK: Snowman
+
+    private func updateMan(_ m: Snowman, _ dt: Float) {
+        m.t += dt
+        let c = world.cursor
+        // Blink
+        m.blinkTimer -= dt
+        if m.blinkTimer < 0 { m.blink = 1; m.blinkTimer = rng.r(2.2, 5.5) }
+        m.blink = max(m.blink - dt * 9, 0)
+        m.squint = max(m.squint - dt * 1.4, 0)
+        m.mouth += (0.6 - m.mouth) * min(dt * 3, 1)
+
+        // Look at the cursor when it is near, else where we face.
+        let toC = c - m.headCenter
+        let dC = simd_length(toC)
+        var lookT = V2(m.facing.x * 0.8, 0)
+        if dC < 190 && m.standing { lookT = V2(toC.x / max(dC, 1), -toC.y / max(dC, 1)) }
+        m.look += (lookT - m.look) * min(dt * 8, 1)
+
+        switch m.act {
+        case .rise: rise(m, dt)
+        case .sink: sink(m, dt)
+        case .idle: idle(m, dt)
+        case .walk:
+            if walk(m, dt) { m.act = .idle; m.timer = rng.r(1.5, 4.5); m.t = 0 }
+        case .wave: wave(m, dt)
+        case .scoop: scoop(m, dt)
+        case .windup: windup(m, dt)
+        case .recoil: recoil(m, dt)
+        case .dizzy: dizzy(m, dt)
+        case .carried: carried(m, dt)
+        case .air: air(m, dt)
+        case .offstage: offstage(m, dt)
+        case .fetchHat: fetchHat(m, dt)
+        case .build: build(m, dt)
+        }
+
+        if m.standing && m.act != .walk && m.act != .build { m.lift = max(m.lift - dt * 40, 0) }
+        if m.standing { follow(m) }
+
+        // Secondary motion
+        let wind = world.wind
+        m.tail += ((-m.side * 0.35 - wind * 0.006 - m.v.x * 0.004) - m.tail) * min(dt * 4, 1)
+        m.tail += sin(world.time.f * 3.1 + m.seed) * 0.01
+        m.facing.step(dt); m.squash.step(dt); m.headDx.step(dt); m.headDy.step(dt)
+        m.lean.step(dt); m.armF.step(dt); m.armB.step(dt)
+        m.headDx.target = clampf(-m.v.x * 0.012, -3, 3)
+    }
+
+    private func follow(_ m: Snowman) {
+        guard let s = m.surf, s.alive, let i = s.cell(m.x), s.vis[i] != 0 else {
+            fall(m, v: V2(m.v.x, 0)); return
+        }
+        m.groundY = s.topAt(m.x) + 1.4
+        m.y = m.groundY - m.lift
+    }
+
+    private func fall(_ m: Snowman, v: V2) {
+        m.project = nil
+        m.act = .air; m.t = 0; m.v = v; m.surf = nil
+        m.hopT = -1
+    }
+
+    private func span(_ m: Snowman) -> (Float, Float) {
+        guard let s = m.surf, let c = s.cell(m.x) else { return (m.x, m.x) }
+        var lo = c, hi = c
+        while lo > 0 && s.vis[lo - 1] != 0 { lo -= 1 }
+        while hi < s.n - 1 && s.vis[hi + 1] != 0 { hi += 1 }
+        let pad: Float = s.kind == .window ? 22 : 18
+        return (s.x0 + Float(lo) + pad, s.x0 + Float(hi) - pad)
+    }
+
+    private func rise(_ m: Snowman, _ dt: Float) {
+        let u = m.t / 1.35
+        let e = u < 1 ? 1 + 2.4 * pow(u - 1, 3) + 1.4 * pow(u - 1, 2) : 1
+        m.scale = clampf(e, 0.05, 1.12)
+        if u > 0.62 && m.wake < 1 {
+            if m.wake == 0 {
+                world.burst(m.headCenter, n: 6, speed: 40, r: 3.5)
+                sparkle(m.headTop, n: 5)
+            }
+            m.wake = min(m.wake + dt * 3.5, 1)
+        }
+        if u >= 1 {
+            m.scale = 1
+            m.wake = 1
+            m.act = .idle; m.timer = rng.r(0.6, 1.8); m.t = 0
+            m.squash.v -= 3
+            m.facing.target = 0
+        }
+    }
+
+    private func sink(_ m: Snowman, _ dt: Float) {
+        let u = m.t / 1.0
+        m.scale = max(1 - u * u, 0.02)
+        m.alpha = max(1 - u * 0.7, 0)
+        if m.t < dt * 1.5 { world.burst(m.bodyCenter, n: 6, speed: 30, r: 3.5) }
+    }
+
+    private func idle(_ m: Snowman, _ dt: Float) {
+        m.timer -= dt
+        m.armF.target = -0.45 + sin(world.time.f * 1.3 + m.seed) * 0.06
+        m.armB.target = -0.45 + sin(world.time.f * 1.1 + m.seed + 2) * 0.06
+        m.squash.target = 1 + sin(world.time.f * 2.0 + m.seed) * 0.012
+        m.lean.target = 0
+        if m.t > 0.8 { m.facing.target = 0.18 * m.side }
+        // Waved at: the cursor sweeps fast nearby.
+        if simd_distance(world.cursor, m.headCenter) < 150 && simd_length(world.cursorV) > 700 && rng.chance(dt * 3) {
+            m.act = .wave; m.t = 0; return
+        }
+        // Too close to a neighbour: step aside.
+        if let o = men.first(where: { $0 !== m && $0.surf === m.surf && abs($0.x - m.x) < 34 && $0.standing }) {
+            let (lo, hi) = span(m)
+            m.walkTo = clampf(m.x + (m.x >= o.x ? 1 : -1) * 44, lo, hi)
+            m.act = .walk; m.t = 0; return
+        }
+        // Hatless with the hat in reach.
+        if !m.hatOn, let h = hats.first(where: { $0.owner === m && $0.resting && $0.surf === m.surf }) {
+            m.walkTo = h.p.x; m.act = .fetchHat; m.t = 0; return
+        }
+        if let g = m.grudge {
+            m.grudge = nil
+            startThrow(m, at: g, chain: m.chain + 1); return
+        }
+        guard m.timer <= 0 else { return }
+        if let s = m.surf, s.kind == .window {
+            m.homeTimer += 1
+            if m.homeTimer > 3 { hopOff(m); return }
+        }
+        let (lo, hi) = span(m)
+        guard hi > lo else { m.timer = 2; return }
+        var tx = m.x + rng.sign() * rng.r(40, 240)
+        if tx < lo || tx > hi { tx = m.x - (tx - m.x) }
+        tx = clampf(tx, lo, hi)
+        for o in men where o !== m && abs(o.x - tx) < 30 { tx = clampf(tx + (tx > o.x ? 30 : -30), lo, hi) }
+        m.walkTo = tx
+        m.act = .walk; m.t = 0
+    }
+
+    private func hopOff(_ m: Snowman) {
+        let (lo, hi) = span(m)
+        let goRight = (hi - m.x) < (m.x - lo)
+        m.walkTo = goRight ? hi + 40 : lo - 40
+        m.side = goRight ? 1 : -1
+        m.homeTimer = 0
+        m.act = .walk; m.t = 0
+    }
+
+    /// Hops toward walkTo. Returns true on arrival.
+    @discardableResult
+    private func walk(_ m: Snowman, _ dt: Float, hopLen: Float = 16) -> Bool {
+        if m.hopT < 0 {
+            let dx = m.walkTo - m.x
+            if abs(dx) < 1.5 { m.squash.target = 1; return true }
+            m.rest -= dt
+            m.armF.target = -0.5; m.armB.target = -0.5
+            if m.rest > 0 { return false }
+            m.side = dx > 0 ? 1 : -1
+            m.facing.target = m.side * 0.82
+            m.hopFrom = m.x
+            m.hopTo = m.x + clampf(dx, -hopLen, hopLen)
+            m.hopT = 0
+            m.hopH = rng.r(5.4, 8.0) * (abs(dx) < 4 ? 0.5 : 1)
+        }
+        m.hopT += dt
+        let u = m.hopT / m.hopDur
+        let ant: Float = 0.2, land: Float = 0.84
+        if u < ant {
+            m.squash.target = 0.83
+            m.v.x = 0
+        } else if u < land {
+            let s = (u - ant) / (land - ant)
+            let nx = mixf(m.hopFrom, m.hopTo, smoothf(s))
+            m.v.x = (nx - m.x) / max(dt, 0.001)
+            m.x = nx
+            m.lift = 4 * m.hopH * s * (1 - s)
+            m.squash.target = s < 0.5 ? 1.12 : 1.0
+            m.headDy.target = -(1 - 2 * s) * 1.5
+            let swing = sin(s * .pi) * 0.5
+            m.armF.target = -0.3 + swing; m.armB.target = -0.3 + swing
+            m.lean.target = -m.side * 0.06
+        } else if m.lift > 0 || m.hopT < m.hopDur + 0.001 {
+            if m.lift > 0 {
+                m.lift = 0
+                m.squash.x = min(m.squash.x, 0.9); m.squash.v -= 2.6
+                m.headDy.v -= 25
+                m.v.x = 0
+                if let s = m.surf {
+                    if let i = s.cell(m.x), s.h[i] > 1.2 { s.dig(m.x, width: 8, depth: 0.45) }
+                    if rng.chance(0.55) { world.spawnPuff(V2(m.x - m.side * 4, m.groundY - 1), v: V2(-m.side * 12, -10), r: 2.6, life: 0.5, a: 0.55) }
+                }
+            }
+            m.squash.target = 1
+            m.lean.target = 0
+        }
+        if m.hopT >= m.hopDur {
+            m.hopT = -1
+            m.rest = rng.r(0.03, 0.12)
+            // Walked off the edge of a window ledge.
+            if let s = m.surf, s.cell(m.x) == nil || s.vis[s.cell(m.x)!] == 0 {
+                fall(m, v: V2(m.side * 60, -60)); return false
+            }
+        }
+        return false
+    }
+
+    private func wave(_ m: Snowman, _ dt: Float) {
+        let away = world.cursor.x >= m.x ? Float(1) : -1
+        m.side = away
+        m.facing.target = away * 0.35
+        m.armF.target = 1.7 + sin(m.t * 16) * 0.45
+        m.mouth = 1
+        if m.t > 1.3 { m.act = .idle; m.timer = rng.r(1, 2.5); m.t = 0 }
+    }
+
+    private func scoop(_ m: Snowman, _ dt: Float) {
+        let t = m.t
+        if t < 0.38 {
+            m.lean.target = -m.side * 0.42
+            m.armF.target = -1.25
+            m.squash.target = 0.9
+        } else if t < 0.5 {
+            if m.held == 0 {
+                m.held = 2.7
+                if let s = m.surf { s.dig(m.x + m.side * 18, width: 10, depth: 1.6) }
+                world.spawnPuff(V2(m.x + m.side * 18, m.groundY - 1), v: V2(0, -14), r: 2.5, life: 0.5, a: 0.5)
+            }
+        } else if t < 0.8 {
+            m.lean.target = 0
+            m.armF.target = 0.25
+            m.squash.target = 1
+        } else {
+            guard let tg = m.target else { m.act = .idle; m.timer = 1; m.held = 0; return }
+            if case .snowman(let o) = tg, !o.standing || o.surf == nil { m.act = .idle; m.timer = 1; m.held = 0; m.target = nil; return }
+            m.act = .windup; m.t = 0
+        }
+    }
+
+    private func windup(_ m: Snowman, _ dt: Float) {
+        guard let tg = m.target else { m.act = .idle; return }
+        var aim: V2
+        switch tg {
+        case .snowman(let o): aim = o.bodyCenter + V2(0, -o.bodyR * 0.3)
+        case .glass: aim = world.cursor
+        }
+        m.side = aim.x >= m.x ? 1 : -1
+        m.facing.target = m.side * 0.8
+        if m.t < 0.42 {
+            m.armF.target = 2.55
+            m.lean.target = m.side * 0.14
+            m.squash.target = 0.95
+            m.mouth = 0.2
+            return
+        }
+        // Release
+        let from = m.hand(m.side)
+        m.held = 0
+        m.armF.target = 0.05; m.armF.v -= 26
+        m.lean.target = -m.side * 0.18; m.lean.v -= m.side * 2
+        m.lastThrow = clock
+        switch tg {
+        case .snowman:
+            aim.x += rng.r(-7, 7)
+            let d = aim - from
+            let T = clampf(simd_length(d) / 250, 0.5, 1.0)
+            let g: Float = 620
+            let v = V2(d.x / T, d.y / T - 0.5 * g * T)
+            shots.append(Shot(kind: .arc, p: from, v: v, r: 2.7, T: T, start: from, end: aim, thrower: m, chain: m.chain))
+        case .glass:
+            let T = clampf(simd_distance(aim, from) / 520, 0.42, 0.8)
+            shots.append(Shot(kind: .toGlass, p: from, r: 2.7, T: T, start: from, end: aim, thrower: m, chain: m.chain))
+        }
+        m.target = nil
+        m.act = .idle; m.timer = rng.r(0.8, 1.6); m.t = 0
+    }
+
+    private func recoil(_ m: Snowman, _ dt: Float) {
+        m.squint = 1
+        m.mouth = -0.6
+        if m.t > 0.75 {
+            m.act = .idle; m.t = 0; m.timer = rng.r(0.3, 0.9)
+            m.lean.target = 0
+        }
+    }
+
+    private func dizzy(_ m: Snowman, _ dt: Float) {
+        m.lean.target = sin(m.t * 11) * 0.14
+        m.squint = 0.7
+        m.mouth = -0.4
+        if Int(m.t * 6) != Int((m.t - dt) * 6) { sparkle(m.headTop + V2(0, -4), n: 1, warm: true) }
+        if m.t > 1.4 { m.act = .idle; m.t = 0; m.timer = rng.r(0.5, 1.2); m.lean.target = 0 }
+    }
+
+    private func carried(_ m: Snowman, _ dt: Float) {
+        let target = world.cursor - grabOffset
+        let old = V2(m.x, m.y)
+        let np = old + (target - old) * min(dt * 22, 1)
+        m.v = (np - old) / max(dt, 0.001)
+        m.x = np.x; m.y = np.y
+        m.lean.target = clampf(-m.v.x * 0.0022, -0.9, 0.9)
+        m.armF.target = 1.2 + sin(m.t * 18) * 0.5
+        m.armB.target = 1.2 + sin(m.t * 18 + 1.6) * 0.5
+        m.squash.target = 1.06
+        m.mouth = -1
+        m.blink = 0
+    }
+
+    private func air(_ m: Snowman, _ dt: Float) {
+        let y0 = m.y
+        m.v.y += 1000 * dt
+        m.v.x *= (1 - 0.3 * dt)
+        m.x += m.v.x * dt
+        m.y += m.v.y * dt
+        m.lean.target = clampf(m.v.x * 0.0011, -0.8, 0.8)
+        m.armF.target = 1.4; m.armB.target = 1.4
+        m.mouth = -1
+        if m.v.y > 0, let (s, t) = world.landing(x: m.x, y0: y0 - 2, y1: m.y + 1) {
+            let impact = m.v.y
+            m.surf = s
+            m.y = t + 1.1; m.groundY = m.y; m.lift = 0
+            m.squash.x = clampf(1 - impact * 0.0007, 0.62, 0.9); m.squash.v = -2
+            m.headDy.v -= impact * 0.08
+            s.dig(m.x, width: 16, depth: min(impact * 0.004, 2.2))
+            world.burst(V2(m.x, t), n: 7 + Int(impact / 150), speed: 40 + impact * 0.06, r: 4)
+            if impact > 520 && m.hatOn && rng.chance(0.6) { knockHat(m, dir: m.v.x >= 0 ? 1 : -1) }
+            m.v = .zero
+            m.lean.target = 0
+            m.act = impact > 300 ? .dizzy : .idle
+            m.t = 0; m.timer = rng.r(0.6, 1.4)
+            return
+        }
+        if m.y > world.maxY + 60 || m.x < world.minX - 120 || m.x > world.maxX + 120 {
+            m.act = .offstage; m.t = 0
+        }
+    }
+
+    private func offstage(_ m: Snowman, _ dt: Float) {
+        m.alpha = 0
+        guard m.t > 2.5, let s = world.stage else { return }
+        let lo = s.x0 + 40, hi = s.x1 - 40
+        guard hi > lo else { return }
+        m.x = rng.r(lo, hi)
+        m.surf = s
+        m.alpha = 1
+        m.scale = 0.05; m.wake = 0; m.v = .zero
+        m.y = s.topAt(m.x) + 1.1; m.groundY = m.y
+        m.act = .rise; m.t = 0
+        world.burst(V2(m.x, s.topAt(m.x)), n: 8, speed: 45, r: 4)
+    }
+
+    private func fetchHat(_ m: Snowman, _ dt: Float) {
+        guard let h = hats.first(where: { $0.owner === m && $0.resting }) else { m.act = .idle; m.timer = 1; return }
+        m.walkTo = h.p.x - m.side * 2
+        if walk(m, dt) || abs(h.p.x - m.x) < 5 {
+            m.hatOn = true
+            hats.removeAll { $0 === h }
+            m.squash.v -= 3
+            sparkle(m.headTop, n: 2)
+            m.act = .idle; m.timer = rng.r(0.8, 2); m.t = 0
+        }
+    }
+
+    // MARK: Building a snowman
+
+    private func build(_ m: Snowman, _ dt: Float) {
+        guard let p = m.project, let s = m.surf else { m.act = .idle; m.project = nil; return }
+        p.t += dt
+        let (lo, hi) = span(m)
+        switch p.stage {
+        case 0:  // scoop a starter ball for the body
+            m.side = p.dir; m.facing.target = p.dir * 0.8
+            if m.t < 0.4 { m.lean.target = -p.dir * 0.42; m.armF.target = -1.2; m.armB.target = -1.0; m.squash.target = 0.9 }
+            else {
+                let bp = V2(m.x + p.dir * (m.bodyR * Snowman.K + 5), 0)
+                let b = Ball(p: bp, r: 3.2, surf: s)
+                b.p.y = s.topAt(bp.x) - b.r + 0.8
+                s.dig(bp.x, width: 8, depth: 1.2)
+                balls.append(b); p.body = b
+                m.lean.target = 0; m.armF.target = -0.2; m.armB.target = -0.2; m.squash.target = 1
+                p.stage = 1; m.t = 0; p.rolled = 0
+            }
+        case 1, 3:  // push a ball, growing it from the snow beneath
+            guard let b = (p.stage == 1 ? p.body : p.head) else { cancel(m); return }
+            let goal = p.stage == 1 ? p.targetBody : p.targetHead
+            m.armF.target = -0.15; m.armB.target = -0.15
+            let ahead = b.p.x + p.dir * 30
+            if ahead > hi || ahead < lo { p.dir = -p.dir }
+            m.walkTo = b.p.x - p.dir * (m.bodyR * Snowman.K * m.sx + b.r + 1.5)
+            if abs(m.walkTo - m.x) > 4 && (m.walkTo - m.x) * p.dir < 0 {
+                walk(m, dt)  // walking around to the pushing side
+            } else {
+                m.walkTo = m.x + p.dir * 12
+                let x0 = m.x
+                walk(m, dt, hopLen: 13)
+                let moved = m.x - x0
+                let contact = m.x + p.dir * (m.bodyR * Snowman.K * m.sx + b.r + 1.5)
+                if (contact - b.p.x) * p.dir > 0 {
+                    let dx = contact - b.p.x
+                    b.p.x = contact
+                    b.rot += dx / max(b.r, 1)
+                    if b.r < goal {
+                        let got = s.dig(b.p.x + p.dir * b.r * 0.5, width: 5, depth: abs(dx) * 0.95)
+                        b.r = sqrt(b.r * b.r + got * 1.15 / .pi)
+                    }
+                    p.rolled += abs(moved)
+                }
+                b.p.y = s.topAt(b.p.x) - b.r + min(b.r * 0.12, 1.2)
+            }
+            if b.r >= goal - 0.05 || p.rolled > 520 {
+                if p.stage == 1 { p.stage = 2; m.t = 0; p.dir = -p.dir }
+                else { p.stage = 4; m.t = 0 }
+            }
+        case 2:  // step away and scoop the head ball
+            guard let body = p.body else { cancel(m); return }
+            let spot = clampf(body.p.x + p.dir * (body.r + 46), lo, hi)
+            if abs(spot - body.p.x) < body.r + 30 { p.dir = -p.dir }
+            m.walkTo = spot
+            if walk(m, dt) {
+                m.side = p.dir; m.facing.target = p.dir * 0.8
+                let bp = V2(m.x + p.dir * (m.bodyR * Snowman.K + 5), 0)
+                let b = Ball(p: bp, r: 3.0, surf: s)
+                b.p.y = s.topAt(bp.x) - b.r + 0.8
+                s.dig(bp.x, width: 8, depth: 1.0)
+                balls.append(b); p.head = b
+                m.squash.v -= 2
+                p.stage = 3; m.t = 0; p.rolled = 0
+            }
+        case 4:  // go to the head ball and pick it up
+            guard let head = p.head, let body = p.body else { cancel(m); return }
+            let side: Float = body.p.x > head.p.x ? -1 : 1
+            m.walkTo = head.p.x + side * (m.bodyR * Snowman.K * m.sx + head.r + 1)
+            if walk(m, dt) {
+                m.side = -side; m.facing.target = -side * 0.6
+                m.armF.target = 1.35; m.armB.target = 1.35
+                head.carried = true
+                p.stage = 5; m.t = 0
+            }
+        case 5:  // carry it over the head to the body
+            guard let head = p.head, let body = p.body else { cancel(m); return }
+            let raise = smoothf(m.t / 0.45)
+            let side: Float = m.x < body.p.x ? -1 : 1
+            m.walkTo = body.p.x + side * (body.r + m.bodyR * Snowman.K * m.sx + 3)
+            m.armF.target = 1.4; m.armB.target = 1.4
+            let above = m.headTop + V2(0, -head.r + 2)
+            head.p += (above - head.p) * min(dt * 12 * max(raise, 0.2), 1)
+            head.rot += dt * 0.5
+            if m.t > 0.45 && walk(m, dt) {
+                m.side = -side; m.facing.target = -side * 0.5
+                p.stage = 6; m.t = 0
+            }
+        case 6:  // set the head on the body
+            guard let head = p.head, let body = p.body else { cancel(m); return }
+            let u = smoothf(m.t / 0.55)
+            let onTop = V2(body.p.x, body.p.y - body.r * 0.94 - head.r * 0.92)
+            let from = m.headTop + V2(0, -head.r + 2)
+            head.p = mix(from, onTop, t: u) + V2(0, -sin(u * .pi) * 8)
+            m.lean.target = m.side * -0.12 * u
+            if m.t > 0.6 {
+                head.p = onTop
+                head.carried = false
+                m.armF.target = -0.3; m.armB.target = -0.45; m.lean.target = 0
+                p.stage = 7; m.t = 0
+            }
+        case 7:  // two pats, then it wakes
+            guard let head = p.head, let body = p.body else { cancel(m); return }
+            m.facing.target = m.side * 0.6
+            m.armF.target = 0.6 + max(sin(m.t * 14), 0) * 0.5
+            if m.t > 0.9 {
+                let n = Snowman(id: nextId, x: body.p.x, surf: s, bodyR: body.r / Snowman.K, headR: head.r / Snowman.K, hat: rng.i(5), scarf: rng.i(Cast.scarves.count))
+                nextId += 1
+                n.wake = 0; n.scale = 1
+                n.act = .rise; n.t = 0.82
+                n.side = -m.side
+                n.squash.x = 0.95
+                men.append(n)
+                balls.removeAll { $0 === head || $0 === body }
+                sparkle(n.headTop, n: 7)
+                world.burst(n.headCenter, n: 6, speed: 35, r: 3)
+                m.project = nil
+                m.act = .wave; m.t = 0
+            }
+        default:
+            cancel(m)
+        }
+    }
+
+    private func cancel(_ m: Snowman) {
+        if let p = m.project { p.head?.carried = false }
+        m.project = nil
+        m.act = .idle; m.timer = 1; m.t = 0
+    }
+
+    // MARK: Balls, hats, shots, splats
+
+    private func updateBalls(_ dt: Float) {
+        let active = Set(men.compactMap { $0.project }.flatMap { [$0.body, $0.head].compactMap { $0.map(ObjectIdentifier.init) } })
+        for b in balls {
+            b.age += dt
+            if let s = b.surf, s.alive, !b.carried {
+                if s.cell(b.p.x) == nil { b.surf = nil }
+                else if !active.contains(ObjectIdentifier(b)) {
+                    if b.age > 45 { b.r -= dt * 0.12; s.deposit(b.p.x, area: dt * 0.6 * b.r, width: b.r * 2) }
+                    // Head resting on an abandoned body stays on top.
+                    if let under = balls.first(where: { $0 !== b && abs($0.p.x - b.p.x) < 0.5 && $0.p.y > b.p.y }) {
+                        b.p.y = under.p.y - under.r * 0.94 - b.r * 0.92
+                    } else { b.p.y = s.topAt(b.p.x) - b.r + min(b.r * 0.12, 1.2) }
+                }
+            } else if !b.carried {
+                b.p.y += dt * 260
+                if let (s, t) = world.landing(x: b.p.x, y0: b.p.y - 6, y1: b.p.y + b.r) {
+                    s.deposit(b.p.x, area: .pi * b.r * b.r * 0.8, width: b.r * 2.4)
+                    world.burst(V2(b.p.x, t), n: 5, speed: 40, r: b.r * 0.6)
+                    b.r = 0
+                }
+                if b.p.y > world.maxY + 40 { b.r = 0 }
+            }
+        }
+        balls.removeAll { $0.r < 1.2 }
+    }
+
+    private func knockHat(_ m: Snowman, dir: Float) {
+        guard m.hatOn, m.hat > 0 else { return }
+        m.hatOn = false
+        let top = m.headTop
+        hats.append(Hat(p: top, v: V2(dir * rng.r(60, 140), -rng.r(160, 250)), rot: m.lean.x, vr: dir * rng.r(5, 11),
+                        type: m.hat, headR: m.headR, owner: m))
+    }
+
+    private func updateHats(_ dt: Float) {
+        for h in hats {
+            h.age += dt
+            if h.resting {
+                if let s = h.surf, s.alive, s.cell(h.p.x) != nil { h.p.y = s.topAt(h.p.x) + 0.6 } else { h.resting = false }
+                h.rot += (0 - h.rot) * min(dt * 6, 1)
+                continue
+            }
+            let y0 = h.p.y
+            h.v.y += 700 * dt
+            h.p += h.v * dt
+            h.rot += h.vr * dt
+            if h.v.y > 0, let (s, t) = world.landing(x: h.p.x, y0: y0 - 2, y1: h.p.y + 1, includeGround: true) {
+                h.p.y = t + 0.6; h.resting = true; h.surf = s
+                h.rot = remainder(h.rot, 2 * .pi) * 0.25
+                world.burst(V2(h.p.x, t), n: 3, speed: 25, r: 2.5)
+            }
+        }
+        hats.removeAll { $0.p.y > world.maxY + 60 || $0.owner == nil || ($0.owner?.hatOn ?? true) && $0.resting }
+    }
+
+    private func updateShots(_ dt: Float) {
+        var i = 0
+        while i < shots.count {
+            var s = shots[i]
+            s.t += dt
+            var done = false
+            switch s.kind {
+            case .arc:
+                let y0 = s.p.y
+                s.v.y += 620 * dt
+                s.p += s.v * dt
+                s.rot += dt * 9
+                for m in men where m.standing && (m !== s.thrower || s.t > 0.3) {
+                    if m.hits(s.p, pad: s.r) {
+                        hit(m, from: s.p, dir: s.v.x >= 0 ? 1 : -1, by: s.thrower.map { .snowman($0) }, chain: s.chain)
+                        done = true; break
+                    }
+                }
+                if !done, s.v.y > 0, let (surf, t) = world.landing(x: s.p.x, y0: y0, y1: s.p.y + s.r) {
+                    surf.deposit(s.p.x, area: .pi * s.r * s.r, width: 6)
+                    world.burst(V2(s.p.x, t), n: 6, speed: 45, r: 3)
+                    done = true
+                }
+                if s.p.y > world.maxY + 30 { done = true }
+            case .toGlass:
+                let u = min(s.t / s.T, 1)
+                let base = mix(s.start, s.end, t: u)
+                s.p = base + V2(0, -sin(u * .pi) * min(simd_distance(s.start, s.end) * 0.35, 120))
+                s.r = 2.7 * (1 + 5.2 * u * u * u)
+                s.rot += dt * 7
+                if u >= 1 {
+                    splats.append(Splat(p: s.end, r: rng.r(40, 48), life: 5.5, maxLife: 5.5, seed: rng.r(0, 100)))
+                    world.burst(s.end, n: 16, speed: 120, r: 6, up: 1)
+                    done = true
+                }
+            case .fromViewer:
+                if let m = s.lock, m.standing { s.end = m.bodyCenter + V2(0, -m.bodyR * 0.25 * Snowman.K) }
+                let u = min(s.t / s.T, 1)
+                let e = 1 - (1 - u) * (1 - u)
+                s.p = mix(s.start, s.end, t: e) + V2(0, -sin(u * .pi) * 70)
+                s.r = 5.2 * (1 + 2.6 * (1 - u) * (1 - u))
+                s.rot += dt * 10
+                if u >= 1 { userImpact(s.end); done = true }
+            }
+            if done { shots.swapAt(i, shots.count - 1); shots.removeLast() } else { shots[i] = s; i += 1 }
+        }
+    }
+
+    private func hit(_ m: Snowman, from p: V2, dir: Float, by: Target?, chain: Int) {
+        dlog("hit \(m.id) by \(String(describing: by)) chain \(chain)")
+        world.burst(p, n: 9, speed: 60, r: 3.4, up: 1)
+        m.project.map { _ in cancel(m) }
+        if case .carried = m.act { return }
+        m.held = 0
+        m.lean.v += dir * -7 * (m.side == dir ? 1 : 1)
+        m.lean.target = 0
+        m.squash.v -= 4
+        m.headDx.v += dir * 55
+        if m.hatOn && rng.chance(0.5) { knockHat(m, dir: dir) }
+        m.act = .recoil; m.t = 0
+        m.side = -dir
+        m.facing.target = -dir * 0.7
+        if let by {
+            let p: Float = 0.92 - Float(chain) * 0.18
+            if rng.chance(p) { m.grudge = by; m.chain = chain }
+        }
+    }
+
+    func surfaceCarried(_ s: Surface, dx: Float, dy: Float, jolt: Float) {
+        for m in men where m.surf === s {
+            m.x += dx; m.walkTo += dx
+            m.groundY += dy
+            if m.standing { m.y += dy }
+            if jolt > 60 { m.squash.v -= min(jolt / 120, 4); m.lean.v -= clampf(dx * 0.05, -2.2, 2.2) }
+        }
+        for b in balls where b.surf === s { b.p.x += dx; b.p.y += dy }
+        for h in hats where h.surf === s && h.resting { h.p.x += dx; h.p.y += dy }
+    }
+
+    func surfaceShed(_ s: Surface, velocity: V2, fraction: Float = 1) {
+        if s.kind == .window && fraction < 0.4 { return }
+        for m in men where m.surf === s && m.standing {
+            if s.kind == .dock || s.kind == .ground {
+                m.squash.v -= 3; m.lift = 0
+                if m.act == .idle { m.headDy.v -= 40 }
+            } else {
+                // The window is yanked out from under it: it keeps the window's way, and the jolt pops it up.
+                fall(m, v: V2(velocity.x * 0.32, min(velocity.y, 0) * 0.3 - 110 - abs(velocity.x) * 0.12))
+            }
+        }
+        for b in balls where b.surf === s && s.kind == .window { b.surf = nil }
+        for h in hats where h.surf === s && s.kind == .window { h.resting = false; h.v = V2(velocity.x * 0.4, -60) }
+    }
+
+    func startle() {
+        for m in men where m.standing && m.act == .idle {
+            m.squash.v -= 4
+            m.headDy.v -= 60
+            m.squint = 0.5
+        }
+    }
+
+    private func updateSplats(_ dt: Float) {
+        for i in splats.indices {
+            splats[i].age += dt
+            splats[i].life -= dt
+            if splats[i].age > 0.9 { splats[i].vy = min(splats[i].vy + dt * 5, 9); splats[i].p.y += splats[i].vy * dt }
+        }
+        splats.removeAll { $0.life <= 0 }
+        for i in stars.indices {
+            stars[i].life -= dt
+            stars[i].p += stars[i].v * dt
+            stars[i].v *= (1 - min(dt * 2, 0.5))
+        }
+        stars.removeAll { $0.life <= 0 }
+    }
+
+    private func sparkle(_ p: V2, n: Int, warm: Bool = false) {
+        for _ in 0..<n {
+            let a = rng.r(-.pi, 0)
+            let sp = rng.r(20, 60)
+            let c = warm ? V4(1, 0.85, 0.45, 1) : V4(0.9, 0.96, 1, 1)
+            stars.append(Star(p: p + V2(rng.r(-6, 6), rng.r(-4, 4)), v: V2(cos(a) * sp, sin(a) * sp), r: rng.r(2.5, 4.5), life: rng.r(0.5, 0.9), maxLife: 0.9, c: c))
+        }
+    }
+
+    // MARK: Input
+
+    func hitTest(_ p: V2) -> Snowman? {
+        men.first { $0.standing && $0.alpha > 0.5 && $0.wake > 0.5 && $0.hits(p, pad: 3) }
+            ?? men.first { ($0.act == .air) && $0.hits(p, pad: 3) }
+    }
+
+    func grab(at p: V2) -> Bool {
+        guard let m = hitTest(p) else { return false }
+        dlog("grab \(m.id)")
+        cancel(m)
+        if let pr = m.project { pr.head?.carried = false }
+        grabbed = m
+        grabOffset = p - V2(m.x, m.y)
+        m.act = .carried; m.t = 0
+        m.surf = nil; m.lift = 0
+        m.held = 0
+        return true
+    }
+
+    var dragging: Bool { grabbed != nil }
+
+    func release() {
+        guard let m = grabbed else { return }
+        grabbed = nil
+        let v = world.cursorV
+        let len = simd_length(v)
+        let vv = len > 1500 ? v / len * 1500 : v
+        m.act = .air; m.t = 0; m.v = vv
+    }
+
+    func userThrow(at p: V2) {
+        dlog("userThrow \(p)")
+        guard let sc = world.desk.screens.first(where: { $0.contains(CGPoint(x: CGFloat(p.x), y: CGFloat(p.y))) }) else { return }
+        let start = V2(p.x * 0.55 + Float(sc.midX) * 0.45, Float(sc.maxY) + 40)
+        let d = simd_distance(start, p)
+        var shot = Shot(kind: .fromViewer, p: start, r: 14, T: clampf(0.26 + d / 2600, 0.3, 0.55), start: start, end: p, thrower: nil, chain: 0)
+        let near = men.filter { $0.standing && $0.wake > 0.5 }.min { simd_distance($0.bodyCenter, p) < simd_distance($1.bodyCenter, p) }
+        if let m = near, simd_distance(m.bodyCenter, p) < 30 * Snowman.K + 18 || simd_distance(m.headCenter, p) < 24 * Snowman.K {
+            shot.lock = m
+        }
+        shots.append(shot)
+    }
+
+    private func userImpact(_ p: V2) {
+        dlog("userImpact \(p) men \(men.map { ($0.id, Int($0.x), Int($0.y), $0.standing) })")
+        if let m = men.first(where: { $0.standing && $0.hits(p, pad: 7) }) {
+            hit(m, from: p, dir: p.x < m.x ? 1 : -1, by: .glass, chain: 0)
+            return
+        }
+        if let b = balls.first(where: { simd_distance($0.p, p) < $0.r + 6 }) {
+            for _ in 0..<Int(max(b.r, 3)) { world.spawnClump(b.p + V2(rng.r(-b.r, b.r), rng.r(-b.r, b.r) * 0.6), v: V2(rng.r(-90, 90), rng.r(-200, -40)), r: rng.r(1.2, 2.6)) }
+            world.burst(b.p, n: 10, speed: 70, r: 4)
+            for m in men where m.project?.body === b || m.project?.head === b { cancel(m); m.squint = 1; m.grudge = .glass; m.act = .recoil; m.t = 0 }
+            b.r = 0
+            return
+        }
+        if let h = hats.first(where: { simd_distance($0.p, p) < 10 }) {
+            h.resting = false; h.v = V2(rng.r(-120, 120), -rng.r(200, 300)); h.vr = rng.r(-10, 10)
+            world.burst(p, n: 6, speed: 50, r: 3)
+            return
+        }
+        for s in world.surfaces where s.kind != .ground {
+            guard let i = s.cell(p.x), s.vis[i] != 0 else { continue }
+            let top = s.top(i)
+            if p.y > top - 9 && p.y < s.y + s.base[i] + 5 {
+                let got = s.dig(p.x, width: 22, depth: 5)
+                let n = Int(min(got / 5, 14))
+                for _ in 0..<n {
+                    world.spawnClump(V2(p.x + rng.r(-9, 9), top + rng.r(0, 3)), v: V2(rng.r(-110, 110), rng.r(-230, -80)), r: rng.r(1.2, 2.8))
+                }
+                world.burst(V2(p.x, top), n: 12, speed: 75, r: 4.5, up: 1)
+                return
+            }
+        }
+        world.burst(p, n: 12, speed: 65, r: 4.2, up: 1)
+        for _ in 0..<5 { world.spawnClump(p + V2(rng.r(-4, 4), rng.r(-4, 4)), v: V2(rng.r(-70, 70), rng.r(-120, 10)), r: rng.r(1.1, 2.4)) }
+    }
+
+    // MARK: Emit
+
+    func emit(back: inout [SpriteGPU], figures: inout [FigureGPU], front: inout [SpriteGPU], glass: inout [SpriteGPU]) {
+        let fade = world.fade
+        for m in men where m.alpha > 0.01 {
+            if m.standing || m.act == .rise || m.act == .sink {
+                let w = m.bodyR * 1.25 * m.S * (1 - min(m.lift / 26, 0.5))
+                back.append(sprite(.shadow, V2(m.x, m.groundY + 0.2), r: w, a: 0.26 * m.alpha * fade, w: 0.3, c: V4(0.16, 0.22, 0.38, 1)))
+            }
+        }
+        for b in balls {
+            if !b.carried, b.surf != nil {
+                back.append(sprite(.shadow, V2(b.p.x, b.p.y + b.r - 0.4), r: b.r * 1.15, a: 0.22 * fade, w: 0.3, c: V4(0.16, 0.22, 0.38, 1)))
+            }
+        }
+        for m in men where m.alpha > 0.01 {
+            let hatType: Float = (m.hatOn && m.hat > 0) ? Float(m.hat) : 0
+            figures.append(FigureGPU(
+                f0: V4(m.x, m.y, m.S, m.alpha * fade),
+                f1: V4(m.facing.x, m.squash.x, m.lean.x, m.headDx.x),
+                f2: V4(m.headDy.x, m.side > 0 ? m.armF.x : m.armB.x, m.side > 0 ? m.armB.x : m.armF.x, m.blink),
+                f3: V4(m.look.x, m.look.y, m.held, m.side),
+                f4: V4(hatType, 0, Float(m.scarf), 0),
+                f5: V4(m.seed, m.tail, m.squint, m.wake),
+                f6: V4(m.bodyR, m.headR, m.armsFront ? 1 : 0, m.mouth)))
+        }
+        for h in hats {
+            figures.append(FigureGPU(
+                f0: V4(h.p.x, h.p.y, Snowman.K, fade), f1: V4(0, 1, h.rot, 0), f2: .zero, f3: .zero,
+                f4: V4(Float(h.type), h.rot, -1, 1), f5: V4(0, 0, 0, 1), f6: V4(10, h.headR, 0, 0)))
+        }
+        for b in balls {
+            front.append(sprite(.ball, b.p, r: b.r, a: fade, rot: b.rot, seed: Float(ObjectIdentifier(b).hashValue & 0xff), w: 0))
+        }
+        for s in shots {
+            switch s.kind {
+            case .arc: front.append(sprite(.ball, s.p, r: s.r, a: fade, rot: s.rot, seed: 3, w: 0.08))
+            case .toGlass, .fromViewer: glass.append(sprite(.ball, s.p, r: s.r, a: fade, rot: s.rot, seed: 5, w: 0.08))
+            }
+        }
+        for st in stars {
+            let k = st.life / st.maxLife
+            back.append(sprite(.star, st.p, r: st.r * (0.6 + 0.4 * k), a: k * fade, rot: 0.4, c: st.c))
+        }
+        for sp in splats {
+            let u = min(sp.age / 0.16, 1)
+            let pop = 1 + 0.12 * sin(u * .pi) * (1 - u)
+            let grow = (0.5 + 0.5 * (1 - (1 - u) * (1 - u))) * pop
+            let a = min(sp.life / 1.4, 1) * fade
+            let slide = pow(max(sp.age - 1.4, 0), 1.6) * 2.2
+            glass.append(sprite(.splat, sp.p + V2(0, slide), r: sp.r * grow, a: a, rot: 0, seed: sp.seed, w: min(sp.age * 0.6, 1)))
+        }
+        if world.playMode {
+            glass.append(sprite(.ball, world.cursor + V2(11, 13), r: 5.2, a: fade, rot: Float(world.time) * 0.5, seed: 9, w: 0.06))
+        }
+    }
+}
+
+extension Double { var f: Float { Float(self) } }
+
+let debugLog = ProcessInfo.processInfo.environment["CHUXUE_DEMO"] != nil
+@inline(__always) func dlog(_ s: @autoclosure () -> String) { if debugLog { FileHandle.standardError.write((s() + "\n").data(using: .utf8)!) } }
+
+@inline(__always) func mix(_ a: V2, _ b: V2, t: Float) -> V2 { a + (b - a) * t }
