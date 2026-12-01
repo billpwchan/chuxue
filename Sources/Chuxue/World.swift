@@ -7,7 +7,7 @@ struct SpriteGPU { var a: V4; var b: V4; var c: V4 }
 struct PileGPU { var p0: V4; var p1: V4; var p2: V4 }
 struct FigureGPU { var f0: V4; var f1: V4; var f2: V4; var f3: V4; var f4: V4; var f5: V4; var f6: V4; var f7: V4 = .zero }
 
-enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7, smoke = 8, beam = 9, veil = 10, lantern = 11, skyLantern = 12, cracker = 13, qing = 14, scroll = 15, moon = 16, rabbitLantern = 17, mortar = 18, mooncake = 19, sprig = 20 }
+enum SK: Float { case ball = 0, powder = 1, shadow = 2, bulb = 3, glow = 4, splat = 5, star = 6, wire = 7, smoke = 8, beam = 9, veil = 10, lantern = 11, skyLantern = 12, cracker = 13, qing = 14, scroll = 15, moon = 16, rabbitLantern = 17, mortar = 18, mooncake = 19, sprig = 20, drop = 21, teru = 22, umbrella = 23 }
 
 @inline(__always) func sprite(_ k: SK, _ p: V2, r: Float, a: Float, rot: Float = 0, seed: Float = 0,
                               w: Float = 0, c: V4 = V4(1, 1, 1, 0)) -> SpriteGPU {
@@ -249,12 +249,15 @@ final class World {
     var gGlass: [SpriteGPU] = []
     var gSky: [SpriteGPU] = []
     var gLabels: [LabelDraw] = []
+    /// Little words that float up and fade: (text, where, when).
+    var gLabelsPending: [(String, V2, Float)] = []
     var gStars: [StarGPU] = []
 
     lazy var fireworks = Fireworks(world: self)
     lazy var newYear = NewYear(world: self)
     lazy var midAutumn = MidAutumn(world: self)
     lazy var sakura = Sakura(world: self)
+    lazy var rain = Rain(world: self)
     var sound: Sfx?
     private(set) var scene: SceneID = Settings.shared.targetScene
     private var switching = false
@@ -332,6 +335,8 @@ final class World {
         midAutumn.update(dt, pointer: cursor, held: playMode && scene == .midAutumn)
         sakura.active = scene == .sakura && settings.snowing
         sakura.update(dt, pointer: cursor, held: playMode && scene == .sakura)
+        rain.active = scene == .rain && settings.snowing
+        rain.update(dt, pointer: cursor, held: playMode && scene == .rain)
         fireworks.update(dt)
         buildFrame()
     }
@@ -339,7 +344,8 @@ final class World {
     /// Paper, petals or leaves thrown into the air; they tumble down and heap where they land.
     func scatter(_ p: V2, v: V2, kind: UInt8, size: Float, seed: Float? = nil) {
         guard flakes.count < 9000 else { return }
-        var f = Flake(p: p, v: v, fall: kind == 4 ? rng.r(24, 40) : (kind == 5 ? rng.r(30, 52) : rng.r(45, 75)), size: size, alpha: 1, layer: 1, kind: kind,
+        var f = Flake(p: p, v: v, fall: kind == 8 ? 560 : (kind == 4 ? rng.r(24, 40) : (kind == 5 ? rng.r(30, 52) : rng.r(45, 75))), size: size,
+                      alpha: kind == 8 ? rng.r(0.45, 0.7) : 1, layer: 1, kind: kind,
                       phase: rng.r(0, 6.28), sway: rng.r(8, 18), swayF: rng.r(0.6, 1.3), rot: rng.r(0, 6.28), spin: rng.r(-9, 9), seed: seed ?? rng.f())
         f.v = v
         flakes.append(f)
@@ -357,6 +363,8 @@ final class World {
             midAutumn.dropCake(at: p)
         } else if scene == .sakura {
             sakura.toss(at: p)
+        } else if scene == .rain {
+            rain.fireflies(at: p)
         } else {
             cast.userThrow(at: p)
         }
@@ -373,6 +381,8 @@ final class World {
         newYear.reset()
         midAutumn.reset()
         sakura.reset()
+        rain.reset()
+        gLabelsPending.removeAll()
         cast.reset()
     }
 
@@ -387,7 +397,7 @@ final class World {
         if flags == .option {
             if optionSince < 0 { optionSince = now }
         } else { optionSince = -1 }
-        let canPlay = scene.hasSnowmen ? settings.snowmen : [.fireworks, .lunarNewYear, .midAutumn, .sakura].contains(scene)
+        let canPlay = scene.hasSnowmen ? settings.snowmen : [.fireworks, .lunarNewYear, .midAutumn, .sakura, .rain].contains(scene)
         playMode = optionSince >= 0 && now - optionSince > 0.12 && canPlay && fade > 0.5
     }
 
@@ -691,6 +701,16 @@ final class World {
         let y = anywhere ? rng.r(minY - 30, maxY) : minY - rng.r(4, 70)
         var f = Flake(p: V2(x, y), v: .zero, fall: 0, size: 0, alpha: 0, layer: layer, kind: 0,
                       phase: rng.r(0, 6.28), sway: 0, swayF: 0, rot: rng.r(0, 6.28), spin: rng.r(-1.2, 1.2), seed: rng.f())
+        if scene.fall == .rain {
+            f.kind = 7; f.spin = 0; f.sway = 0; f.swayF = 0
+            switch layer {
+            case 0: f.size = rng.r(9, 15); f.fall = rng.r(420, 560); f.alpha = rng.r(0.2, 0.34)
+            case 1: f.size = rng.r(16, 26); f.fall = rng.r(640, 880); f.alpha = rng.r(0.4, 0.62)
+            default: f.size = rng.r(46, 70); f.fall = rng.r(1100, 1400); f.alpha = rng.r(0.08, 0.15)
+            }
+            f.v = V2(wind * 1.4, f.fall)
+            return f
+        }
         if scene.fall != .snow {
             // Petals, leaves and osmanthus tumble (spin drives the flip), drift wider, fall slower.
             let kind: UInt8 = scene.fall == .petals ? 4 : (scene.fall == .leaves ? 5 : 6)
@@ -753,7 +773,7 @@ final class World {
         var i = 0
         while i < flakes.count {
             var f = flakes[i]
-            let depth: Float = f.layer == 0 ? 0.55 : (f.layer == 1 ? 1 : 1.35)
+            let depth: Float = (f.layer == 0 ? 0.55 : (f.layer == 1 ? 1 : 1.35)) * (f.kind == 7 ? 1.4 : 1)
             let sway = f.sway * cos(f.phase + t * f.swayF * 2.2)
             let tx = wind * depth + sway
             f.v.x += (tx - f.v.x) * min(dt * 1.8, 1)
@@ -773,7 +793,20 @@ final class World {
             f.p += f.v * dt
             f.rot += f.spin * dt
             var dead = f.p.y > maxY + 30 || f.p.x < minX - 160 || f.p.x > maxX + 160
-            if !dead && f.layer == 1, let (s, _) = landing(x: f.p.x, y0: y0, y1: f.p.y) {
+            // An umbrella in hand keeps the rain off what is under it.
+            if !dead && f.kind >= 7 && f.layer >= 1, let c = rain.canopy, abs(f.p.x - c.x) < c.r {
+                let k = (f.p.x - c.x) / c.r
+                let top = c.y - c.h * (1 - k * k)
+                if y0 <= top + 2 && f.p.y >= top {
+                    dead = true
+                    if f.kind == 7 && rng.chance(0.3) { rain.splash(V2(f.p.x, top), n: 1) }
+                }
+            }
+            if !dead && f.layer == 1 && f.kind >= 7, let (_, t) = landing(x: f.p.x, y0: y0, y1: f.p.y) {
+                if f.kind == 7 { rain.splash(V2(f.p.x, t), n: rng.chance(0.5) ? 2 : 1) }
+                dead = true
+            }
+            if !dead && f.layer == 1 && f.kind < 7, let (s, _) = landing(x: f.p.x, y0: y0, y1: f.p.y) {
                 let sz = f.kind == 1 ? f.size * 0.42 : f.size
                 let k: Float
                 switch f.kind {
@@ -836,8 +869,17 @@ final class World {
         newYear.emit(sky: &gSky, front: &gFront, glass: &gGlass, pointer: cursor, fade: fade)
         midAutumn.emit(sky: &gSky, front: &gFront, glass: &gGlass, fade: fade)
         sakura.emit(glass: &gGlass, fade: fade)
+        rain.emit(sky: &gSky, front: &gFront, glass: &gGlass, fade: fade)
         if settings.lights && scene.hasLights, let d = dockSurf { emitLights(d) }
         cast.emit(back: &gBack, figures: &gFigures, front: &gFront, glass: &gGlass)
+        let now = time.f
+        gLabelsPending.removeAll { now - $0.2 > 1.4 }
+        for (text, p, t0) in gLabelsPending {
+            let k = (now - t0) / 1.4
+            let a = min(k * 6, 1) * (1 - smoothf((k - 0.5) / 0.5))
+            gLabels.append(LabelDraw(spec: .rounded(text, size: 26), center: p + V2(0, -k * 16), height: 11,
+                                     tint: V4(1, 1, 1, a * 0.92 * fade)))
+        }
 
         for c in clumps {
             gFront.append(sprite(.ball, c.p, r: c.r, a: fade, rot: c.rot, seed: c.seed, w: 0.35))

@@ -158,6 +158,15 @@ final class Snowman {
     var nextLook: Float = 0
     var nextSong: Float = 0
     var songUntil: Float = 0
+    // Tree frogs
+    var croak: Float = 0
+    var croakN = 0
+    var croakT: Float = 0
+    var nextCroak: Float = 0
+    var tongue: Float = 0
+    var tongueT: Float = -1
+    var tongueTgt = V2(0, 0)
+    var sheltering = false
     var moonUntil: Float = 0
     /// Where a lion's mouth is, rearing included.
     var lionMouth: V2 { headCenter + V2(-side * rear.x * 15 * 0.15 * S + facing.x * headR * 0.3 * S, headR * S * 0.45 - rear.x * 15 * S) }
@@ -239,7 +248,7 @@ final class Cast {
     var maxPop: Int {
         guard let s = world.stage else { return 0 }
         let n = Int(clampf(Float(s.n) / 280, 2, 6))
-        switch world.scene.species { case .lion: return min(n, 2); case .rabbit: return min(n, 3); case .mejiro: return min(n + 1, 5); default: return n }
+        switch world.scene.species { case .lion: return min(n, 2); case .rabbit, .frog: return min(n, 3); case .mejiro: return min(n + 1, 5); default: return n }
     }
 
     // MARK: Update
@@ -313,6 +322,7 @@ final class Cast {
         if species == .lion { br = 6.6; hr = rng.r(12.2, 13.2) }
         if species == .rabbit { br = rng.r(6.8, 7.6); hr = br * rng.r(0.9, 0.98) }
         if species == .mejiro { br = rng.r(5.0, 5.5); hr = br * rng.r(0.7, 0.76) }
+        if species == .frog { br = rng.r(7.4, 8.4); hr = br }
         let m = Snowman(id: nextId, x: px, surf: s, bodyR: br, headR: hr, hat: species == .snowman ? hat : rng.i(5), scarf: scarf)
         if species != .snowman {
             let styles = Set(men.map { $0.hat })
@@ -320,6 +330,7 @@ final class Cast {
         }
         m.species = species
         m.fanNext = clock + rng.r(2, 8)
+        if species == .frog { m.hat = rng.i(2); m.nextCroak = clock + rng.r(3, 9) }
         if species == .rabbit {
             let used = Set(men.map { $0.hat })
             m.hat = (0..<3).first { !used.contains($0) } ?? rng.i(3)
@@ -353,6 +364,7 @@ final class Cast {
         if world.scene.species == .lion { directLions(dt); return }
         if world.scene.species == .rabbit { directRabbits(dt); return }
         if world.scene.species == .mejiro { directBirds(dt); return }
+        if world.scene.species == .frog { directFrogs(dt); return }
         let idle = men.filter { !$0.busy && $0.standing }
         // Fights
         if clock > nextFight {
@@ -458,6 +470,7 @@ final class Cast {
         if m.species == .lion { lionOverlay(m, dt) }
         if m.species == .rabbit { rabbitOverlay(m, dt) }
         if m.species == .mejiro { birdOverlay(m, dt) }
+        if m.species == .frog { frogOverlay(m, dt) }
 
         if m.standing && m.act != .walk && m.act != .build { m.lift = max(m.lift - dt * 40, 0) }
         if m.standing { follow(m) }
@@ -590,6 +603,7 @@ final class Cast {
             if m.species == .lion { m.hopH = rng.r(1.5, 3.0); m.hopDur = 0.2; m.hopTo = m.x + clampf(dx, -8, 8) }
             if m.species == .rabbit { m.hopH = rng.r(6, 9) * (abs(dx) < 6 ? 0.5 : 1); m.hopDur = 0.34; m.hopTo = m.x + clampf(dx, -hopLen * 1.4, hopLen * 1.4) }
             if m.species == .mejiro { m.hopH = rng.r(1.8, 2.8); m.hopDur = 0.13; m.hopTo = m.x + clampf(dx, -8, 8) }
+            if m.species == .frog { m.hopH = rng.r(10, 16) * (abs(dx) < 10 ? 0.5 : 1); m.hopDur = 0.38; m.hopTo = m.x + clampf(dx, -34, 34) }
         }
         m.hopT += dt
         let u = m.hopT / m.hopDur
@@ -1211,6 +1225,19 @@ final class Cast {
         }
         for m in men where m.alpha > 0.01 {
             let hatType: Float = (m.hatOn && m.hat > 0) ? Float(m.hat) : 0
+            if m.species == .frog {
+                let tl = V2((m.tongueTgt.x - m.x) / m.S, (m.y - m.tongueTgt.y) / m.S)
+                figures.append(FigureGPU(
+                    f0: V4(m.x, m.y, m.S, m.alpha * fade),
+                    f1: V4(m.facing.x, m.squash.x, m.lean.x, m.headDx.x),
+                    f2: V4(m.headDy.x, m.croak, m.tongue, m.blink),
+                    f3: V4(m.look.x, m.look.y, 0, m.side),
+                    f4: V4(Float(m.hat), 5, 0, 0),
+                    f5: V4(m.seed, m.lift > 2 || m.act == .air || m.act == .carried ? 1 : 0, m.squint, m.wake),
+                    f6: V4(m.bodyR, m.headR, m.tongue > 0.01 ? tl.x : 0, m.tongue > 0.01 ? tl.y : 0),
+                    f7: lit(m)))
+                continue
+            }
             if m.species == .mejiro {
                 let flying: Float = (m.act == .fly || m.act == .carried || m.act == .air) ? 1 : 0
                 figures.append(FigureGPU(
@@ -1930,5 +1957,99 @@ extension Cast {
             m.beak = max(sin(k * 3 * .pi), 0)
             m.headDy.target = 0.6
         } else { m.beak = max(m.beak - dt * 8, 0); m.headDy.target = 0 }
+    }
+}
+
+
+// MARK: - Tree frogs
+
+extension Cast {
+    static let ribbit = L("呱", "呱", "ribbit")
+
+    fileprivate func directFrogs(_ dt: Float) {
+        let frogs = men.filter { $0.species == .frog }
+        // An umbrella overhead: the frogs come in out of the rain, side by side beneath it.
+        if let c = world.rain.canopy {
+            let under = frogs.filter { $0.standing && abs($0.x - c.x) < 420 && $0.y > c.y }
+                .sorted { abs($0.x - c.x) < abs($1.x - c.x) }
+            for (i, m) in under.enumerated() where m.act == .idle || m.act == .walk {
+                let (lo, hi) = span(m)
+                let slot = Float(i) - Float(under.count - 1) * 0.5
+                let tx = clampf(c.x + slot * 22 * m.S, lo, hi)
+                if abs(tx - m.x) > 8 { m.walkTo = tx; m.act = .walk; m.t = 0 }
+                m.sheltering = true
+            }
+        } else {
+            for m in frogs where m.sheltering { m.sheltering = false; m.timer = rng.r(1, 3) }
+        }
+        // The pointer rests just above a frog: out comes the tongue.
+        inviteCooldown -= dt
+        let c = world.cursor
+        let near = frogs.filter { $0.standing && $0.act == .idle && $0.tongueT < 0 && simd_distance($0.headCenter, c) < 85 && c.y < $0.y }
+        if !near.isEmpty && simd_length(world.cursorV) < 40 && !world.playMode { still += dt } else { still = 0 }
+        for m in near {
+            // Something small hovering just above: sit tight and stare at it.
+            m.timer = max(m.timer, 1.5)
+            let d = c - m.headCenter
+            let n = max(simd_length(d), 1)
+            m.look += (V2(d.x / n, -d.y / n) - m.look) * min(dt * 8, 1)
+            m.facing.target = clampf(d.x / n, -1, 1) * 0.4
+        }
+        if still > 0.9, inviteCooldown <= 0, let m = near.first {
+            inviteCooldown = 4; still = 0
+            m.tongueTgt = c; m.tongueT = 0
+        }
+    }
+
+    fileprivate func frogOverlay(_ m: Snowman, _ dt: Float) {
+        if m.act == .wave { m.act = .idle; m.squash.v -= 3; m.croakN = 1; m.croakT = 0 }
+        // Frogs sit and wait: a long rest after every move.
+        if m.act == .idle && m.t <= dt && !m.sheltering { m.timer = rng.r(5, 12) }
+        // Throat: a slow pulse at rest, ballooning when it calls
+        if m.croakN > 0 {
+            m.croakT += dt
+            let k = m.croakT / 0.42
+            m.croak = k < 0.45 ? smoothf(k / 0.45) : (k < 0.65 ? 1 : max(1 - (k - 0.65) / 0.35, 0))
+            if k >= 1 { m.croakT = 0; m.croakN -= 1 }
+            if k < dt / 0.42 * 1.01 {
+                let mouth = m.world(V2(m.facing.x * m.bodyR * 0.32, m.bodyR * 1.2))
+                world.gLabelsPending.append((Cast.ribbit, mouth + V2(m.side * 8, -6), world.time.f))
+            }
+        } else {
+            m.croak = 0.06 + 0.05 * sin(clock * 3.1 + m.seed)
+            if m.act == .idle && clock > m.nextCroak && m.tongueT < 0 {
+                m.nextCroak = clock + rng.r(9, 20)
+                m.croakN = Int(rng.r(2, 4))
+                m.croakT = 0
+            }
+        }
+        // Tongue: out, a beat, back in
+        if m.tongueT >= 0 {
+            m.tongueT += dt
+            let u = m.tongueT
+            m.tongue = u < 0.08 ? u / 0.08 : (u < 0.14 ? 1 : max(1 - (u - 0.14) / 0.12, 0))
+            if u >= 0.08 && u - dt < 0.08 {
+                if world.rain.eatFirefly(near: m.tongueTgt, within: 14) { m.squint = 1; m.squash.v -= 2 }
+            }
+            if u > 0.3 { m.tongueT = -1; m.tongue = 0 }
+        }
+        guard m.standing else { return }
+        // Watch the nearest firefly, and snap at one that comes close.
+        if let f = world.rain.nearestFly(m.headCenter) {
+            let d = f - m.headCenter
+            let n = max(simd_length(d), 1)
+            if n < 260 {
+                m.look += (V2(d.x / n, -d.y / n) - m.look) * min(dt * 6, 1)
+                if m.act == .idle { m.facing.target = clampf(d.x / n, -1, 1) * 0.4 }
+                if n < 60 * m.S && d.y < 0 && m.tongueT < 0 && m.act == .idle && rng.chance(dt * 3) {
+                    m.tongueTgt = f; m.tongueT = 0
+                }
+            }
+        }
+        if m.sheltering && m.act == .idle {
+            m.timer = max(m.timer, 1)
+            m.squint = max(m.squint, 0.5)
+            if let c = world.rain.canopy { m.look += (V2(0, 1) - m.look) * min(dt * 3, 1); _ = c }
+        }
     }
 }

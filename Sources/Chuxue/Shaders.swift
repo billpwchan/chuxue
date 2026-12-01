@@ -107,9 +107,22 @@ vertex FlakeOut flakeV(uint vid [[vertex_id]], uint iid [[instance_id]],
                        device const Flake* fl [[buffer(0)]], constant U& u [[buffer(1)]]) {
     Flake f = fl[iid];
     float size = f.a.z, kind = f.b.y;
+    FlakeOut o;
+    if (kind > 6.5 && kind < 8.5) {
+        // Rain: a thin streak along the velocity; size is its length.
+        float2 v = f.c.xy;
+        float sp = length(v);
+        float2 d = sp > 1.0 ? v / sp : float2(0, 1);
+        float2 q = quadV[vid];
+        float W = 1.4;
+        float2 off = d * (q.y * size * 0.5) + float2(-d.y, d.x) * (q.x * W);
+        o.world = f.a.xy + off;
+        o.pos = float4(toNDC(o.world, u), 0, 1);
+        o.local = float2(q.x * W, q.y); o.size = size; o.alpha = f.a.w; o.kind = kind; o.seed = f.b.z; o.rot = f.b.x; o.occ = f.c.z;
+        return o;
+    }
     float ext = kind < 0.5 ? size * 1.5 + 1.0 : (kind < 1.5 ? size * 0.62 + 1.0 : size * 0.85 + 1.0);
     float2 off = quadV[vid] * ext;
-    FlakeOut o;
     o.world = f.a.xy + off;
     o.pos = float4(toNDC(o.world, u), 0, 1);
     o.local = off; o.size = size; o.alpha = f.a.w; o.kind = kind; o.seed = f.b.z; o.rot = f.b.x; o.occ = f.c.z;
@@ -119,6 +132,12 @@ vertex FlakeOut flakeV(uint vid [[vertex_id]], uint iid [[instance_id]],
 fragment float4 flakeF(FlakeOut in [[stage_in]], constant U& u [[buffer(1)]], device const float4* occ [[buffer(2)]]) {
     if (in.occ > 0.5 && occluded(in.world, occ, u.occN)) discard_fragment();
     float aa = 0.8 / u.scale;
+    if (in.kind > 6.5 && in.kind < 8.5) {
+        float line = 1.0 - smoothstep(0.3, 0.3 + aa * 1.6, abs(in.local.x));
+        float t = in.local.y * 0.5 + 0.5;              // 0 at the tail, 1 at the head
+        float a = line * mix(0.1, 1.0, t * t) * (1.0 - smoothstep(0.9, 1.0, t));
+        return float4(float3(0.84, 0.9, 1.0) * a, a) * in.alpha;
+    }
     float d = length(in.local);
     float3 snow = float3(0.965, 0.975, 1.0);
     if (in.kind < 0.5) {
@@ -556,6 +575,7 @@ vertex FigOut figV(uint vid [[vertex_id]], uint iid [[instance_id]],
     int species = int(F.f[4].y + 0.5);
     if (hatOnly) { lo = float2(-headR * 2.0, -headR * 1.2); hi = float2(headR * 2.0, headR * 2.6); }
     else if (species == 2) { lo = float2(-40.0, -4.0); hi = float2(40.0, bodyR * 2.0 + headR * 2.2 + 30.0); }
+    else if (species == 5) { lo = float2(-bodyR * 1.9, -bodyR * 1.3); hi = float2(bodyR * 1.9, bodyR * 2.2); lo = min(lo, F.f[6].zw - 3.0); hi = max(hi, F.f[6].zw + 3.0); }
     else { lo = float2(-bodyR - 20.0, -6.0); hi = float2(bodyR + 20.0, bodyR * 2.0 + headR * 3.4 + 12.0); }
     float2 t = quadV[vid] * 0.5 + 0.5;
     float2 l = mix(lo, hi, t);

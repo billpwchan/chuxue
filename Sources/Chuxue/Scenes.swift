@@ -43,7 +43,8 @@ enum SceneID: String, CaseIterable, Identifiable {
             case .petals: return (0.3, 0.28, 0.3)
             case .leaves: return (0.14, 0.1, 0.12)
             case .osmanthus: return (0.14, 0.12, 0)
-            case .none, .rain: return (0, 0, 0)
+            case .rain: return (0.55, 0.6, 0.5)
+            case .none: return (0, 0, 0)
             }
         }
     }

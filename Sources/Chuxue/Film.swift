@@ -191,6 +191,24 @@ enum Film {
                 option = false
                 move(to: { V2(1180, 380) }, 0.8, arc: 10)
                 hold(5, stills: [0.6: "pop_a", 4.5: "pop_b"])
+            } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .rain {
+                // Rain; the pointer rests over a frog; an umbrella held over the Dock; fireflies let go.
+                hold(5, stills: [2: "rain_a", 4.5: "rain_b"])
+                let f = world.cast.men.filter { $0.standing }.min { abs($0.x - 640) < abs($1.x - 640) }
+                let fx = f?.x ?? 640, fy = f?.headCenter.y ?? 690
+                move(to: { V2(fx + 18, fy - 40) }, 1.2, arc: 20)
+                hold(2.2, stills: [1.05: "tongue_a", 1.12: "tongue_b", 1.6: "tongue_c"])
+                move(to: { V2(fx + 30, 620) }, 0.8, arc: 10)
+                option = true
+                hold(5, stills: [1.5: "umb_a", 4.5: "umb_b"])
+                option = false
+                hold(0.5)
+                option = true
+                hold(0.2)
+                world.userClick(at: V2(fx - 20, 600))
+                option = false
+                move(to: { V2(1100, 300) }, 0.8, arc: 10)
+                hold(6, stills: [1.5: "ff_a", 4: "ff_b", 5.8: "ff_c"])
             } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .sakura {
                 // Petals; a sprig held out for a white-eye; a handful of petals thrown.
                 hold(5, stills: [2: "sak_a", 4.5: "sak_b"])

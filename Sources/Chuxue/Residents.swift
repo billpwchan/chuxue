@@ -3,7 +3,7 @@ import Foundation
 /// Who lives on the Dock. Every species walks, hops, gets picked up and flung the same way;
 /// they differ in how they look and in what they do when left alone.
 enum Species: Int {
-    case snowman = 0, yukata = 1, lion = 2, rabbit = 3, mejiro = 4
+    case snowman = 0, yukata = 1, lion = 2, rabbit = 3, mejiro = 4, frog = 5
 }
 
 extension SceneID {
@@ -14,6 +14,7 @@ extension SceneID {
         case .lunarNewYear: return .lion
         case .midAutumn: return .rabbit
         case .sakura: return .mejiro
+        case .rain: return .frog
         default: return nil
         }
     }
@@ -665,12 +666,115 @@ float4 drawMejiro(Figure F, float2 p, float aa, float time) {
     return acc;
 }
 
+// A Japanese tree frog: bright leaf-green, pale belly, eyes up top, a wide smile, a throat sac.
+float4 drawFrog(Figure F, float2 p, float aa, float time) {
+    float fx = clamp(F.f[1].x, -0.8, 0.8), sy = F.f[1].y;
+    float headDy = F.f[2].x, croak = F.f[2].y, tongue = F.f[2].z, blink = F.f[2].w;
+    float2 look = F.f[3].xy;
+    float air = F.f[5].y, squint = F.f[5].z, wake = F.f[5].w;
+    float R = F.f[6].x;
+    float2 tgt = F.f[6].zw;
+    int pal = int(F.f[4].x + 0.5);
+    float3 skin = pal == 1 ? float3(0.56, 0.78, 0.22) : float3(0.4, 0.74, 0.26);
+    float3 deep = skin * float3(0.62, 0.7, 0.6);
+    float3 belly = float3(0.96, 0.94, 0.8);
+    float4 acc = float4(0);
+    float cx = fx * R * 0.32;
+    // Hind legs: folded at the sides, or kicked out behind in a leap
+    for (int i = -1; i <= 1; i += 2) {
+        if (air > 0.5) {
+            // Kicked out behind the leap
+            float bk = -F.f[3].w;
+            float hb;
+            float2 hip = float2(i * R * 0.55, R * 0.45);
+            float2 foot = float2(bk * R * 1.7 + i * R * 0.3, -R * 0.1 + i * R * 0.15);
+            float leg = sdSeg(p, hip, foot, hb) - mix(R * 0.3, R * 0.14, hb);
+            over(acc, clayLit(deep, float2(i * 0.5, 0.0)), cover(leg, aa));
+            float ft = length((p - foot - float2(bk * R * 0.35, 0)) / float2(R * 0.42, R * 0.16)) - 1.0;
+            over(acc, deep * 0.95, cover(ft * R * 0.16, aa));
+        } else {
+            float ft = length((p - float2(i * R * 1.2 + cx * 0.3, 0.75)) / float2(R * 0.46, 0.85)) - 1.0;
+            over(acc, deep * 0.95, cover(ft * 0.85, aa));
+            float2 tq = (p - float2(i * R * 0.98 + cx * 0.3, R * 0.42 * sy)) / float2(R * 0.5, R * 0.38);
+            over(acc, clayLit(skin * 0.9, clamp(tq, -0.95, 0.95)), cover((length(tq) - 1.0) * R * 0.38, aa));
+        }
+    }
+    // Body
+    float2 bc = float2(cx * 0.4, R * 0.62 * sy + (air > 0.5 ? R * 0.1 : 0.0));
+    float2 br = float2(R * 1.12, R * 0.8 * sy);
+    float2 bq = (p - bc) / br;
+    float body = max((length(bq) - 1.0) * min(br.x, br.y), 0.3 - p.y);
+    if (body < aa * 2.0) {
+        float bel = smoothstep(-0.05, -0.55, bq.y) * (1.0 - smoothstep(0.55, 0.95, abs(bq.x - fx * 0.3)));
+        float3 col = mix(skin, belly, bel);
+        col = clayLit(col, clamp(bq, -0.95, 0.95));
+        over(acc, col, cover(body, aa));
+    }
+    // Throat sac, blown up when it calls
+    if (croak > 0.02) {
+        float2 tc = float2(cx, R * 0.36 * sy);
+        float tr = R * (0.18 + 0.5 * croak);
+        float2 tq = (p - tc) / tr;
+        float3 tcol = mix(float3(0.98, 0.96, 0.86), float3(0.9, 0.88, 0.72), saturate(length(tq)));
+        tcol += 0.18 * (1.0 - smoothstep(0.0, 0.35, length(tq - float2(-0.35, 0.4))));
+        over(acc, tcol, cover((length(tq) - 1.0) * tr, aa) * 0.96);
+    }
+    // Front legs with round toe pads
+    for (int i = -1; i <= 1; i += 2) {
+        float hb;
+        float2 sh = float2(cx + i * R * 0.5, R * 0.5);
+        float2 hand = float2(cx + i * R * 0.62, 0.9);
+        over(acc, clayLit(skin, float2(i * 0.4, 0.1)), cover(sdSeg(p, sh, hand, hb) - R * 0.15, aa));
+        for (int t = -1; t <= 1; t++) over(acc, deep * 1.1, cover(length(p - hand - float2(t * 0.75 + i * 0.3, -0.35)) - 0.42, aa));
+    }
+    // Eyes on top, in bulges of skin
+    float close = max(max(blink, squint), 1.0 - smoothstep(0.2, 0.7, wake));
+    for (int i = -1; i <= 1; i += 2) {
+        bool far = (fx > 0.0 && i < 0) || (fx < 0.0 && i > 0);
+        float fs = far ? 1.0 - 0.4 * abs(fx) : 1.0;
+        float2 ec = float2(cx + i * R * 0.5 * (1.0 - 0.25 * abs(fx)), R * 1.22 * sy + headDy);
+        float bulge = length((p - ec) / float2(fs, 1.0)) - R * 0.42;
+        over(acc, clayLit(skin, clamp((p - ec) / (R * 0.42), -0.95, 0.95)), cover(bulge, aa));
+        float er = R * 0.3;
+        float2 eq = (p - ec - float2(0, R * 0.02)) / float2(fs, 1.0);
+        float eye = length(eq) - er;
+        over(acc, float3(0.82, 0.66, 0.24), cover(eye, aa));
+        float2 pc = look * er * 0.22;
+        over(acc, float3(0.06, 0.05, 0.05), cover(length((eq - pc) / float2(1.0, 0.86)) - er * 0.8, aa));
+        over(acc, float3(1.0), cover(length(eq - pc - float2(-er * 0.3, er * 0.35)) - er * 0.22, aa));
+        // The lid comes down from above
+        float lid = max(eye, (ec.y + er * (1.0 - 2.1 * close)) - p.y);
+        over(acc, clayLit(skin, float2(0.0, 0.6)), cover(lid, aa) * step(0.02, close));
+    }
+    // A wide smile, nostrils, a touch of blush
+    float2 mc = float2(cx, R * 0.98 * sy);
+    float mw = R * 0.62;
+    float k = (p.x - mc.x) / mw;
+    float smile = abs(p.y - (mc.y - 0.12 * R * (1.0 - k * k))) - 0.32;
+    smile = max(smile, abs(p.x - mc.x) - mw);
+    over(acc, deep * 0.55, cover(smile, aa));
+    for (int i = -1; i <= 1; i += 2) {
+        over(acc, deep * 0.6, cover(length(p - float2(cx + i * R * 0.12, R * 1.12 * sy)) - 0.3, aa));
+        over(acc, float3(0.98, 0.62, 0.6), cover(length((p - float2(cx + i * R * 0.66, R * 0.92 * sy)) / float2(1.4, 0.8)) - R * 0.12, aa) * 0.45);
+    }
+    // The tongue, flicked out at something
+    if (tongue > 0.01) {
+        float2 m0 = float2(cx, R * 0.9 * sy);
+        float2 tip = mix(m0, tgt, tongue);
+        float hb;
+        over(acc, float3(0.94, 0.44, 0.5), cover(sdSeg(p, m0, tip, hb) - 0.8, aa));
+        over(acc, float3(0.96, 0.5, 0.56), cover(length(p - tip) - 1.5, aa));
+    }
+    return acc;
+}
+
 float4 drawResident(Figure F, int species, float2 p, float aa, float time) {
     float4 c = float4(0);
     if (species == 1) c = drawKid(F, p, aa, time);
     else if (species == 2) c = drawLion(F, p, aa, time);
     else if (species == 3) c = drawRabbit(F, p, aa, time);
     else if (species == 4) c = drawMejiro(F, p, aa, time);
+    else if (species == 5) c = drawFrog(F, p, aa, time);
     // Burst light: what faces the sky takes the colour of the shell.
     float3 L = F.f[7].rgb;
     c.rgb = c.rgb * (1.0 + L * 0.9) + L * 0.06 * c.a;
