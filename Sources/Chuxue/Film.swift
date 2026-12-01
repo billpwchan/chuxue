@@ -27,9 +27,11 @@ enum Film {
 
         let notes = CGRect(x: 64, y: 96, width: 520, height: 340)
         var term = CGRect(x: 500, y: 250, width: 500, height: 270)
+        // CHUXUE_FILM_BARE: an empty desktop, for the scene pictures in the panel
+        let bare = ProcessInfo.processInfo.environment["CHUXUE_FILM_BARE"] != nil
         func stage() {
             world.desk.stage(screens: [screen], menuBar: menuBar, dock: platter,
-                             windows: [Win(id: 2, rect: term), Win(id: 1, rect: notes)])
+                             windows: bare ? [] : [Win(id: 2, rect: term), Win(id: 1, rect: notes)])
         }
         stage()
         world.screensChanged()
@@ -39,7 +41,8 @@ enum Film {
             guard let i = NSImage(contentsOfFile: "\(dir)/\(name)") else { fail("missing \(dir)/\(name)") }
             return i
         }
-        let wallpaper = load("wallpaper.png"), notesImg = load("win_notes.png"), termImg = load("win_terminal.png")
+        let wallpaper = load("wallpaper.png")
+        let notesImg = bare ? nil : load("win_notes.png"), termImg = bare ? nil : load("win_terminal.png")
 
         let pw = Int(W * S), ph = Int(H * S)
         let cs = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -88,8 +91,7 @@ enum Film {
             // desktop under the overlay
             NSColor.black.setFill(); NSRect(x: 0, y: 0, width: W, height: H).fill()
             wallpaper.draw(in: NSRect(x: 0, y: 0, width: W, height: H), from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
-            drawWindow(notesImg, notes)
-            drawWindow(termImg, term)
+            if let notesImg, let termImg { drawWindow(notesImg, notes); drawWindow(termImg, term) }
             dockImg.draw(in: NSRect(x: 0, y: 0, width: W, height: H), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             ctx.flush()
             tex.replace(region: region, mipmapLevel: 0, withBytes: ctx.data!, bytesPerRow: pw * 4)
@@ -107,7 +109,7 @@ enum Film {
             tex.getBytes(ctx.data!, bytesPerRow: pw * 4, from: region, mipmapLevel: 0)
 
             // the menu bar and the pointer sit above the overlay
-            menuImg.draw(in: NSRect(x: 0, y: 0, width: W, height: menuBar), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            if !bare { menuImg.draw(in: NSRect(x: 0, y: 0, width: W, height: menuBar), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil) }
             let arrow = NSCursor.arrow
             let a = arrow.image
             a.draw(in: NSRect(x: CGFloat(cur.x) - arrow.hotSpot.x, y: CGFloat(cur.y) - arrow.hotSpot.y, width: a.size.width, height: a.size.height),

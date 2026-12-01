@@ -1,11 +1,13 @@
 import AppKit
 import SwiftUI
 import Combine
+import Carbon.HIToolbox
 
 @main
 enum Main {
     static func main() {
         if let out = ProcessInfo.processInfo.environment["CHUXUE_ICON_OUT"] { IconRender.run(out: out) }
+        if let dir = ProcessInfo.processInfo.environment["CHUXUE_PANEL_SHOT"] { PanelShot.run(dir: dir) }
         if let dir = ProcessInfo.processInfo.environment["CHUXUE_FILM"] {
             _ = NSApplication.shared
             Film.run(dir: dir)
@@ -39,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.animates = true
         let panel = PanelView(actions: PanelActions(
             shake: { [weak self] in self?.controller?.world.shakeAll() },
+            countdown: { [weak self] in self?.controller?.world.countdown.rehearse() },
             nextTrack: { [weak self] in
                 let s = Settings.shared
                 s.track = (s.track + 1) % MusicBox.songs.count
@@ -52,7 +55,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             },
             quit: { NSApp.terminate(nil) }))
-        popover.contentViewController = NSHostingController(rootView: panel)
+        let host = NSHostingController(rootView: panel)
+        host.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = host
+
+        Hotkey.register {
+            let s = Settings.shared
+            s.snowing.toggle()
+            if !s.snowing { (NSApp.delegate as? AppDelegate)?.controller?.coach.flash(Coach.pausedText) }
+        }
 
         let s = Settings.shared
         music.setVolume(s.volume)
@@ -110,5 +121,22 @@ enum MenuIcon {
         }
         img.isTemplate = true
         return img
+    }
+}
+
+/// ⌃⌥⌘S anywhere pauses or resumes. Carbon hot keys need no Accessibility permission.
+enum Hotkey {
+    private static var ref: EventHotKeyRef?
+    private static var action: (() -> Void)?
+
+    static func register(_ action: @escaping () -> Void) {
+        self.action = action
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async { Hotkey.action?() }
+            return noErr
+        }, 1, &spec, nil, nil)
+        let id = EventHotKeyID(signature: OSType(0x4348_5855), id: 1)
+        RegisterEventHotKey(UInt32(kVK_ANSI_S), UInt32(cmdKey | optionKey | controlKey), id, GetApplicationEventTarget(), 0, &ref)
     }
 }

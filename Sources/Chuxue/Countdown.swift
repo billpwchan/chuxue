@@ -185,6 +185,12 @@ final class Countdown {
         for i in drones.indices where !used.contains(i) { drones[i].want = 0; drones[i].target = drones[i].p }
     }
 
+    /// The panel's “count down again”: midnight is rehearsed a moment later.
+    func rehearse() {
+        guard active, !running else { return }
+        rehearseAt = clock + 0.6
+    }
+
     func update(_ dt: Float) {
         clock += Double(dt)
         guard active else { if running || armed { reset() }; return }

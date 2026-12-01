@@ -5,6 +5,7 @@ import IOKit.ps
 /// Owns the world, one overlay per screen, and decides when the overlay takes the mouse.
 final class Controller {
     let world = World()
+    lazy var coach = Coach(world: world)
     let renderer: Renderer
     private(set) var overlays: [(panel: OverlayPanel, view: OverlayView)] = []
     private var bag = Set<AnyCancellable>()
@@ -90,6 +91,7 @@ final class Controller {
         guard now - lastTickTime > 0.004 else { return }
         lastTickTime = now
         world.advance(to: now)
+        coach.tick(now: now)
         if !Settings.shared.snowing && world.fade <= 0.001 && visible { applyVisibility() }
         updateMouse()
     }

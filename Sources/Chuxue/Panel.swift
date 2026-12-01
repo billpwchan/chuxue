@@ -1,72 +1,145 @@
 import SwiftUI
+import AppKit
 
 struct PanelActions {
     let shake: () -> Void
+    let countdown: () -> Void
     let nextTrack: () -> Void
     let openAccessibility: () -> Void
     let quit: () -> Void
+
+    static let none = PanelActions(shake: {}, countdown: {}, nextTrack: {}, openAccessibility: {}, quit: {})
 }
 
 struct PanelView: View {
     @ObservedObject var s = Settings.shared
+    @ObservedObject private var hover = Hover.shared
     let actions: PanelActions
+
+    private var today: SceneID { SceneID.forDate(Date()) }
+    private var scene: SceneID { s.targetScene }
+    private var following: Bool { s.sceneMode == "auto" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(L("初雪", "初雪", "Chuxue"))
-                    .font(.system(size: 17, weight: .semibold))
-                    .tracking(1)
-                Text(s.snowing ? "\(s.amountName) · \(s.windName)" : L("雪停了", "雪停了", "Not snowing"))
+            header
+                .padding(.bottom, 16)
+            scenes
+            Rule()
+            Group {
+                play
+                adjust
+            }
+            .disabled(!s.snowing)
+            .opacity(s.snowing ? 1 : 0.45)
+            Rule()
+            MusicRow(s: s, next: actions.nextTrack)
+            footer
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 15)
+        .padding(.bottom, 13)
+        .frame(width: 336)
+        .animation(.easeInOut(duration: 0.2), value: s.sceneMode)
+    }
+
+    // MARK: Parts
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Text(L("初雪", "初雪", "Chuxue"))
+                .font(.system(size: 17, weight: .semibold))
+                .tracking(1)
+            if !s.snowing {
+                Text(L("已暂停", "已暫停", "Paused"))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
-                    .contentTransition(.opacity)
+            }
+            Spacer()
+            Text("⌃⌥⌘S")
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+                .help(L("在任何地方按 ⌃⌥⌘S 暂停或继续", "在任何地方按 ⌃⌥⌘S 暫停或繼續", "Press ⌃⌥⌘S anywhere to pause or resume"))
+            Toggle("", isOn: $s.snowing)
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .controlSize(.small)
+        }
+    }
+
+    private var scenes: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(L("场景", "場景", "Scenes"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
                 Spacer()
-                Toggle("", isOn: $s.snowing)
+                Text(L("跟随日历", "跟隨日曆", "Follow the calendar"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Toggle("", isOn: Binding(get: { following }, set: { on in s.sceneMode = on ? "auto" : scene.rawValue }))
                     .toggleStyle(.switch)
                     .labelsHidden()
-                    .controlSize(.small)
+                    .controlSize(.mini)
+                    .help(L("每天按日期自动换场景", "每天按日期自動換場景", "Change scenes with the date"))
             }
-            .padding(.bottom, 14)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 10) {
+                ForEach(SceneID.allCases) { id in
+                    SceneCard(id: id, selected: id == scene, today: id == today, hover: hover.card == id) { pick(id) }
+                        .onHover { inside in
+                            if inside { hover.card = id } else if hover.card == id { hover.card = nil }
+                        }
+                }
+            }
+        }
+    }
 
-            Group {
-                IconSlider(value: $s.amount, range: 0...1, low: "snowflake", high: "cloud.snow.fill", help: L("雪量", "雪量", "Snowfall"))
+    private var play: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(scene.name)
+                .font(.system(size: 14, weight: .semibold))
+            Text(scene.guide.when)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(Array(scene.guide.tips.enumerated()), id: \.offset) { _, tip in TipRow(tip: tip) }
+            }
+            .padding(.top, 11)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var adjust: some View {
+        let fall = scene.fall
+        VStack(alignment: .leading, spacing: 0) {
+            if let a = fall.amount {
+                IconSlider(value: $s.amount, range: 0...1, low: a.low, high: a.high, help: a.name, bigger: a.low == a.high)
                 IconSlider(value: $s.wind, range: -1...1, low: "arrow.left", high: "arrow.right", help: L("风向和风力", "風向和風力", "Wind"), centerMark: true)
                     .padding(.top, 10)
+                    .padding(.bottom, 14)
             }
-            .disabled(!s.snowing)
-
-            Rule()
-
-            VStack(spacing: 9) {
-                ToggleRow(title: L("窗口积雪", "視窗積雪", "Snow on windows"), isOn: $s.windowSnow)
-                ToggleRow(title: L("雪人", "雪人", "Snowmen"), isOn: $s.snowmen)
-                ToggleRow(title: L("彩灯", "彩燈", "String lights"), isOn: $s.lights)
+            VStack(spacing: 8) {
+                ToggleRow(title: scene.guide.residents, isOn: $s.snowmen)
+                if fall.piles { ToggleRow(title: fall.pileName, isOn: $s.windowSnow) }
+                if scene.hasLights { ToggleRow(title: L("彩灯", "彩燈", "String lights"), isOn: $s.lights) }
+                if scene == .fireworks || scene == .countdown {
+                    ToggleRow(title: L("烟花声", "煙花聲", "Firework sounds"), isOn: $s.sound)
+                }
             }
-            .disabled(!s.snowing)
-
-            Rule()
-
-            MusicRow(s: s, next: actions.nextTrack)
-
-            Rule()
-
-            VStack(alignment: .leading, spacing: 7) {
-                Tip(key: "⌥", text: L("按住再点一下，朝那儿扔个雪球", "按住再點一下，朝那兒扔個雪球", "Hold, then click to throw a snowball"))
-                Tip(symbol: "hand.point.up.left", text: L("拖动雪人，拎起来甩出去", "拖動雪人，拎起來甩出去", "Drag a snowman, then fling it"))
+            if scene == .countdown {
+                PanelButton(title: L("再倒数一次", "再倒數一次", "Count down again"), symbol: "timer", action: actions.countdown)
+                    .padding(.top, 12)
+            } else if fall.piles {
+                PanelButton(title: fall.shakeName, symbol: "wind", action: actions.shake)
+                    .padding(.top, 12)
             }
+        }
+        .padding(.top, 16)
+    }
 
-            Button(action: actions.shake) {
-                Label(L("抖落积雪", "抖落積雪", "Shake off the snow"), systemImage: "wind.snow")
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 5)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
-            .disabled(!s.snowing)
-            .padding(.top, 12)
-
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 0) {
             if !s.axTrusted {
                 Button(action: actions.openAccessibility) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -79,9 +152,8 @@ struct PanelView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.accentColor)
-                .padding(.top, 10)
+                .padding(.top, 14)
             }
-
             HStack {
                 Toggle(L("登录时打开", "登入時開啟", "Open at login"), isOn: Binding(get: { s.launchAtLogin }, set: { s.launchAtLogin = $0 }))
                     .toggleStyle(.checkbox)
@@ -95,15 +167,175 @@ struct PanelView: View {
             }
             .padding(.top, 14)
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 16)
-        .padding(.bottom, 14)
-        .frame(width: 292)
+    }
+
+    /// A card picks its scene and starts it; today's card while following the calendar changes nothing.
+    private func pick(_ id: SceneID) {
+        if !(following && id == today) { s.sceneMode = id.rawValue }
+        if !s.snowing { s.snowing = true }
     }
 }
 
+// MARK: Scene cards
+
+/// Which card the pointer is over. Kept outside the views: @State needs a macro plugin
+/// that the Command Line Tools do not ship.
+final class Hover: ObservableObject {
+    static let shared = Hover()
+    @Published var card: SceneID?
+}
+
+enum SceneThumbs {
+    private static var cache: [SceneID: NSImage] = [:]
+
+    static func image(_ id: SceneID) -> NSImage? {
+        if let i = cache[id] { return i }
+        let dev = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../Resources/scenes/\(id.rawValue).jpg").standardized
+        guard let url = Bundle.main.url(forResource: id.rawValue, withExtension: "jpg", subdirectory: "scenes")
+                ?? (FileManager.default.fileExists(atPath: dev.path) ? dev : nil),
+              let img = NSImage(contentsOf: url) else { return nil }
+        cache[id] = img
+        return img
+    }
+}
+
+private struct SceneCard: View {
+    let id: SceneID
+    let selected: Bool
+    let today: Bool
+    let hover: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                thumb
+                    .padding(3)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(Color.accentColor, lineWidth: 2)
+                            .opacity(selected ? 1 : 0)
+                    )
+                Text(id.cardName)
+                    .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? .primary : .secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(id.guide.when)
+        .accessibilityLabel(id.name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var thumb: some View {
+        Color.black
+            .aspectRatio(16 / 10, contentMode: .fit)
+            .overlay {
+                if let img = SceneThumbs.image(id) {
+                    Image(nsImage: img).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.1), lineWidth: 0.5))
+            .overlay(alignment: .topLeading) {
+                if today {
+                    Text(L("今天", "今天", "Today"))
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(.black.opacity(0.55)))
+                        .padding(4)
+                }
+            }
+            .brightness(hover && !selected ? 0.07 : 0)
+            .scaleEffect(hover && !selected ? 1.02 : 1)
+            .animation(.easeOut(duration: 0.15), value: hover)
+    }
+}
+
+// MARK: Rows
+
 private struct Rule: View {
-    var body: some View { Color.clear.frame(height: 22) }
+    var body: some View { Color.clear.frame(height: 18) }
+}
+
+private struct TipRow: View {
+    let tip: SceneGuide.Tip
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            mark.frame(width: 62, alignment: .leading)
+            Text(tip.text)
+                .font(.system(size: 12))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var mark: some View {
+        switch tip.gesture {
+        case .hold: KeyMark(word: L("按住", "按住", "hold"))
+        case .click: KeyMark(word: L("点一下", "點一下", "click"))
+        case .drag: SymbolMark(symbol: "hand.draw", word: L("拖动", "拖動", "drag"))
+        case .rest: SymbolMark(symbol: "cursorarrow", word: L("停留", "停留", "linger"))
+        case .calendar: SymbolMark(symbol: "calendar", word: L("日期", "日期", "date"))
+        }
+    }
+}
+
+struct KeyCap: View {
+    var key = "⌥"
+    var body: some View {
+        Text(key)
+            .font(.system(size: 11, weight: .medium))
+            .frame(minWidth: 19, minHeight: 17)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(.primary.opacity(0.07)))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(.primary.opacity(0.18), lineWidth: 0.5))
+    }
+}
+
+private struct KeyMark: View {
+    let word: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            KeyCap()
+            Text(word).font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct SymbolMark: View {
+    let symbol: String
+    let word: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .frame(width: 19)
+            Text(word).font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct PanelButton: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 12, weight: .medium))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
+    }
 }
 
 private struct IconSlider: View {
@@ -113,11 +345,13 @@ private struct IconSlider: View {
     let high: String
     let help: String
     var centerMark = false
+    /// The same symbol at both ends: the high end is drawn larger instead.
+    var bigger = false
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: low)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: bigger ? 9 : 11, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(width: 16)
             Slider(value: $value, in: range)
@@ -131,7 +365,7 @@ private struct IconSlider: View {
                 }
                 .help(help)
             Image(systemName: high)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: bigger ? 13 : 12, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(width: 16)
         }
@@ -146,33 +380,6 @@ private struct ToggleRow: View {
             Text(title).font(.system(size: 13))
             Spacer()
             Toggle("", isOn: $isOn).toggleStyle(.switch).labelsHidden().controlSize(.mini)
-        }
-    }
-}
-
-private struct Tip: View {
-    var key: String? = nil
-    var symbol: String? = nil
-    let text: String
-    var body: some View {
-        HStack(spacing: 7) {
-            Group {
-                if let key {
-                    Text(key)
-                        .font(.system(size: 11, weight: .medium))
-                        .frame(width: 20, height: 17)
-                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(.primary.opacity(0.07)))
-                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(.primary.opacity(0.16), lineWidth: 0.5))
-                } else if let symbol {
-                    Image(systemName: symbol)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 20, height: 17)
-                }
-            }
-            Text(text)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
         }
     }
 }
@@ -200,6 +407,13 @@ private struct MusicRow: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                if s.music {
+                    HStack(spacing: 5) {
+                        Image(systemName: "speaker.fill").font(.system(size: 9)).foregroundStyle(.secondary)
+                        Slider(value: $s.volume, in: 0...1).controlSize(.mini).frame(width: 78).help(L("音量", "音量", "Volume"))
+                    }
+                    .transition(.opacity)
+                }
                 Button(action: next) {
                     Image(systemName: "forward.fill")
                         .font(.system(size: 10, weight: .semibold))
@@ -210,12 +424,59 @@ private struct MusicRow: View {
                 .foregroundStyle(.secondary)
                 .help(L("下一首", "下一首", "Next"))
             }
-            HStack(spacing: 10) {
-                Image(systemName: "speaker.fill").font(.system(size: 9)).foregroundStyle(.secondary).frame(width: 16)
-                Slider(value: $s.volume, in: 0...1).controlSize(.mini).help(L("音量", "音量", "Volume"))
-                Image(systemName: "speaker.wave.2.fill").font(.system(size: 9)).foregroundStyle(.secondary).frame(width: 16)
-            }
-            .opacity(s.music ? 1 : 0.55)
         }
+    }
+}
+
+// MARK: Development pictures
+
+/// CHUXUE_PANEL_SHOT=<dir>: draws the panel for every scene, and the desktop hints, as PNGs.
+/// The unbundled binary keeps its own defaults, so the installed app's settings are untouched.
+enum PanelShot {
+    static func run(dir: String) -> Never {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        app.appearance = NSAppearance(named: .darkAqua)
+        let s = Settings.shared
+        s.snowing = true
+        let panelBG = NSColor(white: 0.17, alpha: 1)
+        for id in SceneID.allCases {
+            s.sceneMode = id.rawValue
+            shoot(AnyView(PanelView(actions: .none)), background: panelBG, to: "\(dir)/panel_\(id.rawValue).png")
+        }
+        s.sceneMode = "auto"
+        shoot(AnyView(PanelView(actions: .none)), background: panelBG, to: "\(dir)/panel_auto.png")
+        let model = CoachModel()
+        for (id, stage) in [(SceneID.qixi, Coach.Stage.hold), (.qixi, .click), (.snow, .click), (.lunarNewYear, .hold)] {
+            model.show(id, stage: stage)
+            shoot(AnyView(CoachView(model: model, solid: true)), background: .clear, to: "\(dir)/coach_\(id.rawValue)_\(stage).png", size: CoachPanel.size)
+        }
+        model.flash(Coach.pausedText)
+        shoot(AnyView(CoachView(model: model, solid: true)), background: .clear, to: "\(dir)/coach_paused.png", size: CoachPanel.size)
+        exit(0)
+    }
+
+    private static func shoot(_ view: AnyView, background: NSColor, to path: String, size: NSSize? = nil) {
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+        let fit = size ?? host.fittingSize
+        let win = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: fit.width, height: fit.height), styleMask: [.borderless], backing: .buffered, defer: false)
+        win.appearance = NSAppearance(named: .darkAqua)
+        win.backgroundColor = background
+        win.isOpaque = background.alphaComponent >= 1
+        host.frame = NSRect(origin: .zero, size: fit)
+        win.contentView = host
+        win.orderFrontRegardless()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        if background.alphaComponent > 0, let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.current = ctx
+            background.setFill(); host.bounds.fill()
+            NSGraphicsContext.current = nil
+        }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        win.orderOut(nil)
+        print(path, Int(fit.width), Int(fit.height))
     }
 }

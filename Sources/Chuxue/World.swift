@@ -365,7 +365,11 @@ final class World {
     func spawnSmoke(_ p: V2, r: Float) { fireworks.addSmoke(p, r: r) }
 
     /// ⌥-click: in winter a snowball, at a fireworks festival a shell of your own to the pointer.
+    /// ⌥-clicks so far, for the desktop hints to notice.
+    private(set) var clicks = 0
+
     func userClick(at p: V2) {
+        clicks += 1
         if scene == .fireworks || (scene == .countdown && countdown.running) {
             fireworks.launch([.kiku, .botan, .henka, .ring, .kamuro].randomElement()!, to: p, size: rng.r(0.7, 1.0))
         } else if scene == .lunarNewYear {
