@@ -38,6 +38,8 @@ final class Fireworks {
     private var program: [(wait: Double, act: () -> Void)] = []
     var active = false
     var autoShow = true
+    /// Another scene has a show on (跨年): darken the sky and keep the shells going.
+    var showing = false
 
     init(world: World) { self.world = world }
 
@@ -57,7 +59,7 @@ final class Fireworks {
     // MARK: Update
 
     func update(_ dt: Float) {
-        guard active || !stars.isEmpty || !rising.isEmpty || !smoke.isEmpty || senko != nil else { return }
+        guard active || showing || !stars.isEmpty || !rising.isEmpty || !smoke.isEmpty || senko != nil else { return }
         clock += Double(dt)
         if active && autoShow && world.fade > 0.5 && dusk > 0.6 { runShow() }
 
@@ -123,15 +125,25 @@ final class Fireworks {
     }
 
     /// Fires from below the screen to burst at `to`. `size` 1 is a 5-go shell on this sky.
-    func launch(_ shell: Shell, to: V2, size: Float) {
+    func launch(_ shell: Shell, to: V2, size: Float, arriveIn: Double? = nil) {
         guard let s = sky else { return }
         let from = V2(to.x + rng.r(-30, 30), Float(s.maxY) + 30)
-        let dur = Double(clampf((from.y - to.y) / Float(s.height) * 2.1, 0.7, 2.4)) * Double(0.85 + 0.25 * size)
+        let dur = arriveIn ?? Double(clampf((from.y - to.y) / Float(s.height) * 2.1, 0.7, 2.4)) * Double(0.85 + 0.25 * size)
         let c = Int.random(in: 0..<Fireworks.palette.count)
         var c2 = Int.random(in: 0..<Fireworks.palette.count)
         if c2 == c { c2 = (c + 3) % Fireworks.palette.count }
         rising.append(Rising(from: from, to: to, t0: clock, dur: dur, shell: shell, size: size, col: c, col2: c2))
         world.sound?.launch(x: from.x, size: size)
+    }
+
+    /// Each point lets go a heavy gold star that hangs and falls, like the end of a kamuro.
+    func goldRain(_ pts: [V2]) {
+        for p in pts {
+            addStar(p: p, v: V2(rng.r(-14, 14), rng.r(-24, 6)), life: rng.r(2.6, 3.8), k: 1.5, g: 46, col: V3(1.0, 0.72, 0.36),
+                    b: 1.0, tail: 1.4, glitter: 0.8)
+        }
+        if let c = pts.first { lights.append(Light(p: c, col: Fireworks.gold, t0: clock, peak: 0.6, radius: 260)) }
+        world.sound?.crackle(x: pts.first?.x ?? 0, n: 12)
     }
 
     /// A fan of comets fired from the Dock, as in a starmine.
@@ -471,8 +483,8 @@ final class Fireworks {
     var veilStrength: Float = 0.5
 
     func emit(sky back: inout [SpriteGPU], front: inout [SpriteGPU], fade: Float, dt: Float) {
-        dusk += ((active ? 1 : 0) - dusk) * min(dt * 0.6, 1)
-        if dusk < 0.002 && !active { dusk = 0 }
+        dusk += ((active || showing ? 1 : 0) - dusk) * min(dt * 0.6, 1)
+        if dusk < 0.002 && !active && !showing { dusk = 0 }
         if dusk > 0 {
             for s in world.desk.screens {
                 back.append(SpriteGPU(a: V4(Float(s.minX), Float(s.minY), 0, dusk * veilStrength * fade),

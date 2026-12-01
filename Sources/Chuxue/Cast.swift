@@ -126,6 +126,7 @@ final class Snowman {
     var senkoT: Float = -1
     var watching: V2?
     var cheerUntil: Float = 0
+    var countBeat = 0
     var fanAng: Float = 0
     // Lions
     var gait: Float = 0
@@ -468,6 +469,10 @@ final class Cast {
         let dC = simd_length(toC)
         var lookT = V2(m.facing.x * 0.8, 0)
         if dC < 190 && m.standing { lookT = V2(toC.x / max(dC, 1), -toC.y / max(dC, 1)) }
+        if m.species == .snowman, m.standing, let f = world.countdown.focus {
+            let d = f - m.headCenter, n = max(simd_length(d), 1)
+            lookT = V2(d.x / n, -d.y / n)
+        }
         m.look += (lookT - m.look) * min(dt * 8, 1)
 
         switch m.act {
@@ -505,6 +510,7 @@ final class Cast {
         if m.species == .lion { lionOverlay(m, dt) }
         if m.species == .rabbit { rabbitOverlay(m, dt) }
         if m.species == .mejiro || m.species == .magpie { birdOverlay(m, dt) }
+        if m.species == .snowman && world.countdown.running { countdownOverlay(m, dt) }
         if m.species == .frog { frogOverlay(m, dt) }
         if m.species == .squirrel { squirrelOverlay(m, dt) }
 
@@ -1163,7 +1169,7 @@ final class Cast {
     }
 
     private func lit(_ m: Snowman) -> V4 {
-        guard world.fireworks.active || world.fireworks.senko != nil || world.newYear.active || world.midAutumn.active || world.autumn.halloween else { return .zero }
+        guard world.fireworks.active || world.fireworks.showing || world.fireworks.senko != nil || world.newYear.active || world.midAutumn.active || world.autumn.halloween else { return .zero }
         // (white-eyes and others take no scene light)
         let l = world.fireworks.light(at: m.headCenter + V2(0, -30)) + world.newYear.light(at: m.headCenter) + world.midAutumn.light(at: m.headCenter) + world.autumn.light(at: m.headCenter)
         return V4(min(l.x, 1.2), min(l.y, 1.2), min(l.z, 1.2), 0)
@@ -1878,6 +1884,38 @@ extension Cast {
     }
 }
 
+
+// MARK: - New Year's Eve
+
+extension Cast {
+    /// Snowmen watch the count, bob on every number, and cheer when the year turns.
+    fileprivate func countdownOverlay(_ m: Snowman, _ dt: Float) {
+        let cd = world.countdown
+        guard m.standing else { return }
+        // Watching the sky: nobody wanders off to make room
+        m.watching = cd.focus
+        if m.countBeat != cd.beat {
+            m.countBeat = cd.beat
+            m.squash.v -= 1.6
+        }
+        guard cd.cheer > 0, m.act == .idle || m.act == .wave else { m.cheerUntil = 0; return }
+        m.timer = max(m.timer, 1)
+        // Both arms up and out in a V, waving
+        m.armF.target = 1.0 + sin(clock * 12 + m.seed) * 0.28 * cd.cheer
+        m.armB.target = 1.05 + sin(clock * 12 + m.seed + 1.7) * 0.28 * cd.cheer
+        m.mouth = 1
+        // Little jumps, each to its own beat
+        if m.cheerUntil <= 0 && clock > m.cheerAt && cd.cheer > 0.6 {
+            m.cheerUntil = clock + 0.4
+            m.squash.v -= 2.4
+        }
+        if m.cheerUntil > 0 {
+            let u = 1 - (m.cheerUntil - clock) / 0.4
+            if u >= 1 { m.cheerUntil = 0; m.lift = 0; m.squash.v -= 2.6; m.cheerAt = clock + rng.r(0.15, 0.55) }
+            else { m.lift = 4 * 10 * u * (1 - u) + dt * 40 }
+        }
+    }
+}
 
 // MARK: - White-eyes
 

@@ -191,6 +191,9 @@ enum Film {
                 option = false
                 move(to: { V2(1180, 380) }, 0.8, arc: 10)
                 hold(5, stills: [0.6: "pop_a", 4.5: "pop_b"])
+            } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .countdown {
+                // Picked by hand, it rehearses midnight: lights rise, count down, become the year, and fall as gold.
+                hold(34, stills: [2.5: "cd_a", 5: "cd_b", 8.2: "cd_c", 12.2: "cd_d", 14.8: "cd_e", 16: "cd_f", 18.6: "cd_g", 20: "cd_h", 23: "cd_i", 27: "cd_j", 31: "cd_k"])
             } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .qixi {
                 // Night falls on the Milky Way; a wish hung on the bamboo; the magpies called up to make the bridge.
                 hold(9, stills: [3: "qx_a", 8.5: "qx_b"])

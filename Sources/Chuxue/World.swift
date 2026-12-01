@@ -260,6 +260,7 @@ final class World {
     lazy var rain = Rain(world: self)
     lazy var autumn = Autumn(world: self)
     lazy var qixi = Qixi(world: self)
+    lazy var countdown = Countdown(world: self)
     var sound: Sfx?
     private(set) var scene: SceneID = Settings.shared.targetScene
     private var switching = false
@@ -310,7 +311,9 @@ final class World {
         if abs(fade - target) < 0.002 { fade = target }
         if switching && fade == 0 { enter(settings.targetScene) }
         fireworks.active = scene == .fireworks && settings.snowing
-        let wantSound = settings.sound && fireworks.active && scripted == nil
+        countdown.active = scene == .countdown && settings.snowing
+        fireworks.showing = countdown.running
+        let wantSound = settings.sound && (fireworks.active || fireworks.showing) && scripted == nil
         if wantSound && sound == nil { sound = Sfx() }
         if let sfx = sound, sfx.enabled != wantSound {
             if let s = desk.screens.first { sfx.span = (Float(s.minX), Float(s.width), Float(s.height)) }
@@ -344,6 +347,7 @@ final class World {
         autumn.update(dt, pointer: cursor, held: playMode && scene == .autumn)
         qixi.active = scene == .qixi && settings.snowing
         qixi.update(dt, pointer: cursor, held: playMode && scene == .qixi)
+        countdown.update(dt)
         fireworks.update(dt)
         buildFrame()
     }
@@ -362,7 +366,7 @@ final class World {
 
     /// ⌥-click: in winter a snowball, at a fireworks festival a shell of your own to the pointer.
     func userClick(at p: V2) {
-        if scene == .fireworks {
+        if scene == .fireworks || (scene == .countdown && countdown.running) {
             fireworks.launch([.kiku, .botan, .henka, .ring, .kamuro].randomElement()!, to: p, size: rng.r(0.7, 1.0))
         } else if scene == .lunarNewYear {
             newYear.firecrackers(at: p)
@@ -395,6 +399,7 @@ final class World {
         rain.reset()
         autumn.reset()
         qixi.reset()
+        countdown.reset()
         gLabelsPending.removeAll()
         cast.reset()
     }
@@ -885,6 +890,7 @@ final class World {
         rain.emit(sky: &gSky, front: &gFront, glass: &gGlass, fade: fade)
         autumn.emit(sky: &gSky, front: &gFront, glass: &gGlass, fade: fade)
         qixi.emit(sky: &gSky, front: &gFront, figures: &gFigures, labels: &gLabels, fade: fade)
+        countdown.emit(sky: &gSky, front: &gFront, labels: &gLabels, fade: fade)
         if settings.lights && scene.hasLights, let d = dockSurf { emitLights(d) }
         cast.emit(back: &gBack, figures: &gFigures, front: &gFront, glass: &gGlass)
         let now = time.f
