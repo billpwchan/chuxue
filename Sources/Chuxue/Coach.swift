@@ -24,6 +24,9 @@ final class Coach {
     private var last = 0.0
     private var flashID = 0
 
+    /// Development runs read the steps here.
+    var log: ((String) -> Void)?
+
     init(world: World) { self.world = world }
 
     func tick(now: Double) {
@@ -82,15 +85,18 @@ final class Coach {
         heldFor = 0
         clicksAt = world.clicks
         withAnimation(.easeInOut(duration: 0.3)) { model.show(scene, stage: next) }
+        log?("\(scene.rawValue) \(next): \(model.lead) ⌥ \(model.trail) · \(model.text)")
         if first { present() }
     }
 
     private func finish(_ id: SceneID) {
+        log?("\(id.rawValue) done")
         d.set(true, forKey: key(id, "done"))
         hide(after: 0.8)
     }
 
     private func hide(after delay: Double = 0) {
+        if stage != .none { log?("hide") }
         stage = .none
         flashID += 1
         let id = flashID

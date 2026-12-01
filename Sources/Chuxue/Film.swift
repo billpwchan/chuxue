@@ -67,10 +67,17 @@ enum Film {
         var cur = V2(Float(W) + 60, Float(H) * 0.55)
         var down = false, option = false
         var t = 1000.0
+        // CHUXUE_FILM_COACH: run the desktop hints against the script and print what they do.
+        var coach: Coach?
+        if ProcessInfo.processInfo.environment["CHUXUE_FILM_COACH"] != nil {
+            coach = Coach(world: world)
+            coach?.log = { [unowned world] line in print(String(format: "coach %6.2f", world.time), line) }
+        }
         func step() {
             world.scripted = (cur, option, down)
             t += 1 / fps
             world.advance(to: t)
+            coach?.tick(now: t)
         }
 
         // Warm up: let the piles settle and the cast arrive.
