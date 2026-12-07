@@ -172,8 +172,9 @@ final class Countdown {
     private func show(_ text: String, pts: [V2]) {
         guard shown != text, let b = box else { return }
         shown = text
-        let targets = pts.map { b.c + $0 * b.h }.sorted { $0.x + $0.y * 0.2 < $1.x + $1.y * 0.2 }
-        let order = drones.indices.sorted { drones[$0].p.x + drones[$0].p.y * 0.2 < drones[$1].p.x + drones[$1].p.y * 0.2 }
+        func key(_ q: V2) -> Float { q.x + q.y * 0.2 }
+        let targets: [V2] = pts.map { (q: V2) -> V2 in b.c + q * b.h }.sorted { key($0) < key($1) }
+        let order: [Int] = drones.indices.sorted { key(drones[$0].p) < key(drones[$1].p) }
         let m = targets.count, n = order.count
         var used = Set<Int>()
         for (k, t) in targets.enumerated() {
