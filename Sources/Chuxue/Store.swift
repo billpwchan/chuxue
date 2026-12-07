@@ -28,10 +28,10 @@ final class Store: ObservableObject {
 
     /// Where the Collection is bought: Alipay and WeChat through 爱发电 for Simplified Chinese, a card checkout elsewhere.
     static var checkout: URL {
-        URL(string: L("https://github.com/billpwchan/chuxue/blob/main/README.zh-CN.md#免费和收藏版",
-                      "https://github.com/billpwchan/chuxue/blob/main/README.zh-CN.md#免费和收藏版",
-                      "https://github.com/billpwchan/chuxue#free-and-the-collection")
-            .addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed)!)!
+        let zh = "https://github.com/billpwchan/chuxue/blob/main/README.zh-CN.md"
+        var c = URLComponents(string: L(zh, zh, "https://github.com/billpwchan/chuxue"))!
+        c.fragment = L("免费和收藏版", "免费和收藏版", "free-and-the-collection")
+        return c.url!
     }
 
     static var price: String { L("¥38", "US$6.99", "$6.99") }
