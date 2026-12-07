@@ -280,7 +280,11 @@ final class Cast {
         clock += dt
         let on = world.settings.snowmen && world.settings.snowing && world.scene.species != nil && world.stage != nil
         if on && !wasOn {
-            births = [0.9, 1.6, 2.3].map { clock + $0 }
+            if let a = world.firstSnowAge {
+                births = [26, 36, 47].map { clock + max($0 - a, 0.9) }
+            } else {
+                births = [0.9, 1.6, 2.3].map { clock + $0 }
+            }
             nextFight = clock + (demo ? 5 : 14); nextBuild = clock + (demo ? 4 : 24)
         }
         if !on && wasOn {

@@ -197,7 +197,7 @@ final class Countdown {
         if !armed {
             armed = true
             // Chosen by hand, it rehearses midnight shortly after the snow comes in.
-            if world.settings.sceneMode == SceneID.countdown.rawValue && secondsToMidnight() == nil { rehearseAt = clock + 4 }
+            if (world.settings.sceneMode == SceneID.countdown.rawValue || Store.shared.isTrying(.countdown)) && secondsToMidnight() == nil { rehearseAt = clock + 4 }
         }
         if !running, rehearseAt > 0, clock >= rehearseAt {
             rehearseAt = -1

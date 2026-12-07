@@ -44,7 +44,15 @@ final class Settings: ObservableObject {
         Lang.chosen = Lang(rawValue: language)
     }
 
+    /// The scene chosen, or the calendar's, if it is open today; First Snow otherwise. A trial wins while it lasts.
     var targetScene: SceneID {
+        let store = Store.shared
+        if let t = store.trial, t.until > Date() { return t.scene }
+        let want = chosenScene
+        return store.isOpen(want) ? want : .snow
+    }
+
+    var chosenScene: SceneID {
         sceneMode == "auto" ? SceneID.forDate(Date()) : (SceneID(rawValue: sceneMode) ?? .snow)
     }
 

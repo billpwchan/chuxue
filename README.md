@@ -64,6 +64,17 @@ git clone https://github.com/billpwchan/chuxue && cd chuxue
 ./scripts/build.sh --install
 ```
 
+## The Collection
+
+First Snow is free, always. So is every festival through its own days: New Year’s Eve, Lunar New Year (from New Year’s Eve to the Lantern Festival), Qixi and Mid-Autumn. On those evenings everyone’s desktop changes together.
+
+The Collection opens every scene on any day: Cherry Blossom, Rainy Season, the Fireworks Festival and Autumn Leaves through their seasons, the festivals whenever you like, and every scene added later. One payment of $6.99. No subscription, no account.
+
+Click any scene in the menu to try it on your own desktop for a minute and a half first.
+
+**Buy:** [the Collection](STORE-LINK). The receipt carries a key: copy it, open the menu and click **Redeem**.
+The key is checked on your Mac and never sent anywhere. The code stays open under the MIT licence; the Collection is how the work gets paid for.
+
 ## Privacy
 
 Chuxue asks for no permissions and makes no network requests.

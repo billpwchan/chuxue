@@ -43,6 +43,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>MIT License</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>art.billpwchan.chuxue</string>
+    <key>CFBundleURLSchemes</key><array><string>chuxue</string></array>
+  </dict></array>
 </dict></plist>
 PLIST
 

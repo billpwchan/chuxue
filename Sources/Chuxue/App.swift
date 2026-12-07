@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let popover = NSPopover()
     let music = MusicBox()
     private var bag = Set<AnyCancellable>()
+    /// Nobody to hear it: the screen is locked or the displays sleep.
+    private var away = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         controller = Controller(renderer: Renderer())
@@ -45,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             nextTrack: { [weak self] in
                 let s = Settings.shared
                 s.track = (s.track + 1) % MusicBox.songs.count
-                if s.music && s.targetScene.hasCarols { self?.music.play(track: s.track) }
+                if s.music && s.snowing && s.targetScene.hasCarols { self?.music.play(track: s.track) }
             },
             openAccessibility: {
                 let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
@@ -74,6 +76,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         s.$sceneMode.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.syncMusic() }
         }.store(in: &bag)
+        Store.shared.$trial.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.syncMusic() }
+        }.store(in: &bag)
+        s.$snowing.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.syncMusic() }
+        }.store(in: &bag)
+        let dnc = DistributedNotificationCenter.default()
+        let ws = NSWorkspace.shared.notificationCenter
+        for (center, name, gone) in [(dnc, Notification.Name("com.apple.screenIsLocked"), true),
+                                     (dnc, Notification.Name("com.apple.screenIsUnlocked"), false),
+                                     (ws, NSWorkspace.screensDidSleepNotification, true),
+                                     (ws, NSWorkspace.screensDidWakeNotification, false)] as [(NotificationCenter, Notification.Name, Bool)] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.away = gone; self?.syncMusic() }
+        }
         s.$volume.sink { [weak self] v in self?.music.setVolume(v) }.store(in: &bag)
         s.$language.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async {
@@ -83,18 +99,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }.store(in: &bag)
         syncMusic()
 
-        // The first launch shows where the controls live: a menu bar icon is easy to miss.
+        // The first launch is the app's own first snow, from bare ground. The panel follows once it
+        // has begun, to show where the controls live: a menu bar icon is easy to miss.
         let firstRun = !UserDefaults.standard.bool(forKey: "welcomed")
+        if firstRun { controller?.world.beginFirstSnow() }
         if firstRun || ProcessInfo.processInfo.environment["CHUXUE_OPEN_PANEL"] != nil {
             UserDefaults.standard.set(true, forKey: "welcomed")
-            DispatchQueue.main.asyncAfter(deadline: .now() + (firstRun ? 2.5 : 1.2)) { [weak self] in self?.togglePanel() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (firstRun ? 14 : 1.2)) { [weak self] in
+                if self?.popover.isShown == false { self?.togglePanel() }
+            }
         }
     }
 
-    /// Carols play only while a winter scene is on and the music box is switched on.
+    /// chuxue://redeem/<key>, from the receipt.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.scheme == "chuxue" {
+            if Store.shared.redeem(url.absoluteString) {
+                CollectionBoxState.shared.thank()
+                if !popover.isShown { togglePanel() }
+            }
+        }
+    }
+
+    /// Carols play only while a winter scene is on, the music box is switched on, and someone is there.
     private func syncMusic() {
         let s = Settings.shared
-        let want = s.music && s.targetScene.hasCarols
+        let want = s.music && s.snowing && !away && s.targetScene.hasCarols
         if want && !music.playing { music.play(track: s.track) } else if !want && music.playing { music.stop() }
     }
 

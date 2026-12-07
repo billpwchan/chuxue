@@ -13,6 +13,8 @@ struct PanelActions {
 
 struct PanelView: View {
     @ObservedObject var s = Settings.shared
+    @ObservedObject private var store = Store.shared
+    @ObservedObject private var box = CollectionBoxState.shared
     @ObservedObject private var hover = Hover.shared
     let actions: PanelActions
 
@@ -87,11 +89,17 @@ struct PanelView: View {
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 10) {
                 ForEach(SceneID.allCases) { id in
-                    SceneCard(id: id, selected: id == scene, today: id == today, hover: hover.card == id) { pick(id) }
+                    SceneCard(id: id, selected: id == scene, today: id == today, hover: hover.card == id,
+                              locked: !store.isOpen(id), trialEnds: store.isTrying(id) ? store.trial?.until : nil) { pick(id) }
                         .onHover { inside in
                             if inside { hover.card = id } else if hover.card == id { hover.card = nil }
                         }
                 }
+            }
+            if !store.owned || box.thanks {
+                CollectionBox(store: store, ui: box)
+                    .padding(.top, 4)
+                    .transition(.opacity)
             }
         }
     }
@@ -174,9 +182,15 @@ struct PanelView: View {
     }
 
     /// A card picks its scene and starts it; today's card while following the calendar changes nothing.
+    /// A scene outside the Collection one owns plays for a while instead, on the real desktop.
     private func pick(_ id: SceneID) {
-        if !(following && id == today) { s.sceneMode = id.rawValue }
         if !s.snowing { s.snowing = true }
+        if store.isOpen(id) {
+            store.endTrial()
+            if !(following && id == today) { s.sceneMode = id.rawValue }
+        } else if !store.isTrying(id) {
+            store.startTrial(id)
+        }
     }
 }
 
@@ -246,6 +260,8 @@ private struct SceneCard: View {
     let selected: Bool
     let today: Bool
     let hover: Bool
+    let locked: Bool
+    let trialEnds: Date?
     let action: () -> Void
 
     var body: some View {
@@ -253,11 +269,7 @@ private struct SceneCard: View {
             VStack(spacing: 5) {
                 thumb
                     .padding(3)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(Color.accentColor, lineWidth: 2)
-                            .opacity(selected ? 1 : 0)
-                    )
+                    .overlay { ring }
                 Text(id.cardName)
                     .font(.system(size: 11, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? .primary : .secondary)
@@ -293,9 +305,133 @@ private struct SceneCard: View {
                         .padding(4)
                 }
             }
+            .overlay(alignment: .bottom) {
+                if locked && hover && !selected {
+                    Text(L("试看", "試看", "Try"))
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(.black.opacity(0.55)))
+                        .padding(.bottom, 4)
+                        .transition(.opacity)
+                }
+            }
             .brightness(hover && !selected ? 0.07 : 0)
             .scaleEffect(hover && !selected ? 1.02 : 1)
             .animation(.easeOut(duration: 0.15), value: hover)
+    }
+
+    /// The selection ring; on a trial it runs down with the time left.
+    @ViewBuilder private var ring: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        if let end = trialEnds {
+            TimelineView(.animation(minimumInterval: 0.25)) { ctx in
+                let left = max(end.timeIntervalSince(ctx.date) / Store.trialLength, 0)
+                shape.inset(by: 1).trim(from: 0, to: left)
+                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(180))
+            }
+        } else {
+            shape.strokeBorder(Color.accentColor, lineWidth: 2).opacity(selected ? 1 : 0)
+        }
+    }
+}
+
+final class CollectionBoxState: ObservableObject {
+    static let shared = CollectionBoxState()
+    @Published var entering = false
+    @Published var code = ""
+    @Published var wrong = false
+    @Published var thanks = false
+
+    func thank() {
+        entering = false; code = ""
+        withAnimation(.easeInOut(duration: 0.25)) { thanks = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { withAnimation(.easeInOut(duration: 0.4)) { self.thanks = false } }
+    }
+}
+
+/// One quiet box for those who don't own the Collection yet: what's free, what it costs, and a way in for a key.
+private struct CollectionBox: View {
+    @ObservedObject var store: Store
+    @ObservedObject var ui: CollectionBoxState
+    @FocusState private var focused: Bool
+    private var thanks: Bool { ui.thanks }
+    private var entering: Bool { ui.entering }
+    private var wrong: Bool { ui.wrong }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                if entering && !thanks {
+                    TextField(L("粘贴兑换码", "貼上兌換碼", "Paste your key"), text: $ui.code)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 11))
+                        .focused($focused)
+                        .onSubmit(submit)
+                        .onAppear { focused = true }
+                } else {
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(wrong ? Color.red : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 4)
+            if !thanks {
+                VStack(alignment: .trailing, spacing: 3) {
+                    Button { NSWorkspace.shared.open(Store.checkout) } label: {
+                        Text(Store.price)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(Color.accentColor))
+                    }
+                    .buttonStyle(.plain)
+                    .help(L("买下收藏版", "買下收藏版", "Buy the Collection"))
+                    Button(entering ? L("取消", "取消", "Cancel") : L("兑换码", "兌換碼", "Redeem")) { toggleEntry() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.white.opacity(0.055)))
+    }
+
+    private var title: String {
+        if thanks { return L("全部节令都是你的了", "全部節令都是你的了", "Every scene is yours") }
+        if let t = store.trial { return L("正在试看「\(t.scene.name)」", "正在試看「\(t.scene.name)」", "Trying \(t.scene.name)") }
+        return L("收藏版：四季节令，随时可看", "收藏版：四季節令，隨時可看", "Every scene, any day")
+    }
+
+    private var subtitle: String {
+        if thanks { return L("谢谢你。以后的新场景也都在里面。", "謝謝你。以後的新場景也都在裡面。", "Thank you. New scenes will be in it too.") }
+        if wrong { return L("这个兑换码不对，再看看？", "這個兌換碼不對，再看看？", "That key doesn’t look right.") }
+        if store.trial != nil { return L("一分半后回到初雪。喜欢就收下。", "一分半後回到初雪。喜歡就收下。", "Back to First Snow in a minute and a half.") }
+        return L("初雪和节日当天免费，点场景可以试看。", "初雪和節日當天免費，點場景可以試看。", "First Snow and festival days are free. Tap a scene to try it.")
+    }
+
+    private func toggleEntry() {
+        if entering { ui.entering = false; ui.code = ""; return }
+        // A key already copied from the receipt is used at once.
+        if let s = NSPasteboard.general.string(forType: .string), store.redeem(s) { ui.thank(); return }
+        ui.entering = true
+    }
+
+    private func submit() {
+        if store.redeem(ui.code) {
+            ui.thank()
+        } else {
+            ui.entering = false; ui.code = ""; ui.wrong = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.ui.wrong = false }
+        }
     }
 }
 
@@ -487,6 +623,11 @@ enum PanelShot {
         }
         s.sceneMode = "auto"
         shoot(AnyView(PanelView(actions: .none)), background: panelBG, to: "\(dir)/panel_auto.png")
+        if !Store.shared.owned {
+            Store.shared.startTrial(.fireworks)
+            shoot(AnyView(PanelView(actions: .none)), background: panelBG, to: "\(dir)/panel_trial.png")
+            Store.shared.endTrial()
+        }
         let model = CoachModel()
         for id in [SceneID.fireworks, .qixi, .snow] {
             let steps = Coach.steps(id.guide)

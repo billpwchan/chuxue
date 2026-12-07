@@ -220,6 +220,26 @@ final class World {
     var time: Double = 0
     private var lastTick: Double = 0
     private var startedAt: Double = 0
+
+    /// The very first launch: the app's first snow falls on bare ground, thin at first, then a
+    /// proper fall that settles quickly, and the snowmen rise out of it once there is snow to rise from.
+    private var firstSnowAt: Double?
+    func beginFirstSnow() { firstSnowAt = time }
+    var firstSnowAge: Float? {
+        guard let t0 = firstSnowAt, scene.fall == .snow else { return nil }
+        let a = Float(time - t0)
+        return a < 90 ? a : nil
+    }
+    private var firstSnowFall: Float {
+        guard let a = firstSnowAge else { return 1 }
+        if a < 10 { return 0.05 + 0.45 * smoothf(a / 10) }
+        if a < 45 { return 0.5 + 1.1 * smoothf((a - 10) / 14) }
+        return 1 + 0.6 * (1 - smoothf((a - 45) / 40))
+    }
+    private var firstSnowSettle: Float {
+        guard let a = firstSnowAge else { return 1 }
+        return 1 + 15 * (1 - smoothf((a - 50) / 35))
+    }
     private var lastWinPoll: Double = -1
     private var lastMoveAt: Double = -10
     private var spaceChangedAt: Double = -10
@@ -556,7 +576,7 @@ final class World {
     }
 
     private func prefill(_ s: Surface, mean m0: Float) {
-        guard scene.fall.piles else { return }
+        guard scene.fall.piles, firstSnowAge == nil else { return }
         let mean = scene.fall == .snow ? m0 : m0 * 0.55
         let seed = rng.r(0, 50)
         for i in 0..<s.n {
@@ -768,13 +788,13 @@ final class World {
         case 0:
             f.size = rng.r(0.9, 2.1); f.fall = rng.r(20, 38); f.alpha = rng.r(0.32, 0.7); f.sway = rng.r(3, 9); f.swayF = rng.r(0.4, 0.9)
         case 1:
-            if rng.chance(0.11) {
-                f.kind = 1; f.size = rng.r(5.5, 10); f.fall = rng.r(30, 46); f.alpha = rng.r(0.85, 1); f.sway = rng.r(8, 16); f.swayF = rng.r(0.3, 0.7)
+            if rng.chance(0.15) {
+                f.kind = 1; f.size = rng.r(6.5, 11.5); f.fall = rng.r(30, 46); f.alpha = rng.r(0.85, 1); f.sway = rng.r(8, 16); f.swayF = rng.r(0.3, 0.7)
             } else {
-                f.size = rng.r(1.7, 3.9); f.fall = rng.r(40, 76); f.alpha = rng.r(0.72, 1); f.sway = rng.r(6, 15); f.swayF = rng.r(0.5, 1.1)
+                f.size = rng.r(2.3, 5.0); f.fall = rng.r(40, 76); f.alpha = rng.r(0.78, 1); f.sway = rng.r(6, 15); f.swayF = rng.r(0.5, 1.1)
             }
         default:
-            f.kind = 2; f.size = rng.r(10, 24); f.fall = rng.r(85, 150); f.alpha = rng.r(0.12, 0.3); f.sway = rng.r(10, 26); f.swayF = rng.r(0.3, 0.7)
+            f.kind = 2; f.size = rng.r(12, 26); f.fall = rng.r(85, 150); f.alpha = rng.r(0.2, 0.4); f.sway = rng.r(10, 26); f.swayF = rng.r(0.3, 0.7)
         }
         f.v = V2(wind * 0.6, f.fall)
         return f
@@ -783,7 +803,7 @@ final class World {
     private var targets: (Int, Int, Int) {
         let a = Float(settings.amount)
         let area = desk.screens.reduce(Float(0)) { $0 + Float($1.width * $1.height) } / (1920 * 1080)
-        let on: Float = settings.snowing ? 1 : 0
+        let on: Float = settings.snowing ? firstSnowFall : 0
         let d = scene.fall.density
         return (Int((260 + 1500 * a) * area * on * d.0), Int((80 + 640 * a) * area * on * d.1), Int((3 + 26 * a) * area * on * d.2))
     }
@@ -850,7 +870,7 @@ final class World {
                 case 5: k = 0.08
                 default: k = 0
                 }
-                if k > 0 { s.deposit(f.p.x, area: sz * sz * k, width: max(sz * 1.3, 2)) }
+                if k > 0 { s.deposit(f.p.x, area: sz * sz * k * firstSnowSettle, width: max(sz * 1.3, 2)) }
                 dead = true
             }
             if dead {

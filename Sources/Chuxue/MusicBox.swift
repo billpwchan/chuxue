@@ -63,16 +63,24 @@ final class MusicBox {
         var targetGain: Float = 0
         var volume: Float = 0.55
         var finished = false
-        // Voices: up to 24, 5 partials each, flattened.
+        // Voices: up to 24, 5 partials each, flattened. Raw buffers, so the audio thread pays no
+        // exclusivity or copy-on-write checks per sample; as Swift arrays they cost ~15% of a core.
         static let P = 5
-        var phase = [Float](repeating: 0, count: 24 * 5)
-        var inc = [Float](repeating: 0, count: 24 * 5)
-        var amp = [Float](repeating: 0, count: 24 * 5)
-        var dec = [Float](repeating: 0, count: 24 * 5)
-        var age = [Int](repeating: 0, count: 24)
-        var live = [Bool](repeating: false, count: 24)
-        var table = [Float](repeating: 0, count: 4097)
+        let phase = Synth.buffer(Float(0), 24 * 5)
+        let inc = Synth.buffer(Float(0), 24 * 5)
+        let amp = Synth.buffer(Float(0), 24 * 5)
+        let dec = Synth.buffer(Float(0), 24 * 5)
+        let age = Synth.buffer(0, 24)
+        let live = Synth.buffer(false, 24)
+        let table = Synth.buffer(Float(0), 4097)
         init() { for i in 0...4096 { table[i] = sin(Float(i) / 4096 * 2 * .pi) } }
+        deinit { for p in [phase, inc, amp, dec, table] { p.deallocate() }; age.deallocate(); live.deallocate() }
+
+        static func buffer<T>(_ value: T, _ count: Int) -> UnsafeMutablePointer<T> {
+            let p = UnsafeMutablePointer<T>.allocate(capacity: count)
+            p.initialize(repeating: value, count: count)
+            return p
+        }
     }
 
     private let engine = AVAudioEngine()
@@ -98,35 +106,39 @@ final class MusicBox {
                 for b in buffers.dropFirst() { memcpy(b.mData, out, n * 4) }
                 return noErr
             }
+            let phase = s.phase, inc = s.inc, amp = s.amp, dec = s.dec, age = s.age, live = s.live, table = s.table
+            let events = s.events, targetGain = s.targetGain, volume = s.volume
+            var next = s.next, frame = s.frame, gain = s.gain
             for i in 0..<n {
-                while s.next < s.events.count && s.events[s.next].frame <= s.frame {
-                    let e = s.events[s.next]; s.next += 1
+                while next < events.count && events[next].frame <= frame {
+                    let e = events[next]; next += 1
                     MusicBox.strike(s, freq: e.freq, vel: e.vel, sr: srF)
                 }
                 var acc: Float = 0
-                for v in 0..<24 where s.live[v] {
+                for v in 0..<24 where live[v] {
                     let base = v * Synth.P
                     var sum: Float = 0
                     for k in 0..<Synth.P {
-                        let ph = s.phase[base + k]
+                        let ph = phase[base + k]
                         let idx = Int(ph * 4096)
                         let f = ph * 4096 - Float(idx)
-                        sum += (s.table[idx] + (s.table[idx + 1] - s.table[idx]) * f) * s.amp[base + k]
-                        var np = ph + s.inc[base + k]
+                        sum += (table[idx] + (table[idx + 1] - table[idx]) * f) * amp[base + k]
+                        var np = ph + inc[base + k]
                         if np >= 1 { np -= 1 }
-                        s.phase[base + k] = np
-                        s.amp[base + k] *= s.dec[base + k]
+                        phase[base + k] = np
+                        amp[base + k] *= dec[base + k]
                     }
-                    let att = min(Float(s.age[v]) / (srF * 0.0018), 1)
-                    s.age[v] += 1
+                    let att = min(Float(age[v]) / (srF * 0.0018), 1)
+                    age[v] += 1
                     acc += sum * att
-                    if s.amp[base] < 0.0002 { s.live[v] = false }
+                    if amp[base] < 0.0002 { live[v] = false }
                 }
-                s.gain += (s.targetGain - s.gain) * 0.0004
-                out[i] = tanh(acc * 0.22 * s.gain * s.volume)
-                s.frame += 1
+                gain += (targetGain - gain) * 0.0004
+                out[i] = tanh(acc * 0.22 * gain * volume)
+                frame += 1
             }
-            if s.next >= s.events.count && s.frame > s.endFrame { s.finished = true }
+            s.next = next; s.frame = frame; s.gain = gain
+            if next >= events.count && frame > s.endFrame { s.finished = true }
             os_unfair_lock_unlock(&s.lock)
             for b in buffers.dropFirst() { memcpy(b.mData, out, n * 4) }
             return noErr
@@ -142,7 +154,7 @@ final class MusicBox {
 
     private static func strike(_ s: Synth, freq: Float, vel: Float, sr: Float) {
         var v = 0
-        if let free = s.live.firstIndex(of: false) { v = free } else {
+        if let free = (0..<24).first(where: { !s.live[$0] }) { v = free } else {
             var oldest = 0
             for i in 0..<24 where s.age[i] > s.age[oldest] { oldest = i }
             v = oldest

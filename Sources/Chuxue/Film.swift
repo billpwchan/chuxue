@@ -84,6 +84,7 @@ enum Film {
             coach?.tick(now: t)
         }
 
+        if ProcessInfo.processInfo.environment["CHUXUE_FIRST_SNOW"] != nil { world.beginFirstSnow() }
         // Warm up: let the piles settle and the cast arrive.
         let warm = Double(ProcessInfo.processInfo.environment["CHUXUE_FILM_WARM"] ?? "45") ?? 45
         for _ in 0..<Int(warm * fps) { step() }
@@ -176,7 +177,7 @@ enum Film {
             clock += dur
         }
 
-        if world.scene != .snow {
+        if world.scene != .snow || ProcessInfo.processInfo.environment["CHUXUE_FILM_IDLE"] != nil {
             // A scene preview: the pointer stays away, stills every two seconds.
             let secs = Double(ProcessInfo.processInfo.environment["CHUXUE_FILM_SECONDS"] ?? "16") ?? 16
             var stills: [Double: String] = [:]
