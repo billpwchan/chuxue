@@ -14,7 +14,7 @@ struct NotesView: View {
             List(selection: .constant("winter")) {
                 Section("iCloud") {
                     Label("Notes", systemImage: "folder").tag("notes")
-                    Label("Winter", systemImage: "folder").tag("winter")
+                    Label("Seasons", systemImage: "folder").tag("winter")
                     Label("Recipes", systemImage: "folder").tag("recipes")
                 }
             }
@@ -25,14 +25,14 @@ struct NotesView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
-                Text("Winter list")
+                Text("Next year")
                     .font(.system(size: 24, weight: .bold))
                 VStack(alignment: .leading, spacing: 9) {
-                    row("Let it snow on the Dock", done: true)
-                    row("Build a snowman next to Safari", done: true)
-                    row("Hold ⌥ and throw one at the screen", done: false)
-                    row("Shake the snow off a window", done: false)
-                    row("Hot chocolate", done: false)
+                    row("First snow on the Dock", done: true)
+                    row("Count down to 2027", done: false)
+                    row("Cherry blossom in April", done: false)
+                    row("Fireworks festival in August", done: false)
+                    row("Mooncakes under a full moon", done: false)
                 }
                 .font(.system(size: 14))
                 Spacer()
@@ -68,7 +68,7 @@ struct TerminalView: View {
             Group {
                 Text("Last login: Thu Dec 24 21:38:02 on ttys001").foregroundStyle(.white.opacity(0.75))
                 prompt(command)
-                Text("==> Downloading Chuxue-1.0.0.dmg").foregroundStyle(.white.opacity(0.75))
+                Text("==> Downloading Chuxue-2.0.0.dmg").foregroundStyle(.white.opacity(0.75))
                 Text("==> Installing Cask chuxue").foregroundStyle(.white.opacity(0.75))
                 Text("==> Moving App 'Chuxue.app' to '/Applications/Chuxue.app'").foregroundStyle(.white.opacity(0.75))
                 (Text("chuxue was successfully installed!").foregroundStyle(Color(red: 0.55, green: 0.9, blue: 0.55)))
@@ -108,18 +108,22 @@ func makeWindow<V: View>(_ view: V, title: String, size: NSSize, toolbar: Bool) 
     return w
 }
 
-let notes = makeWindow(NotesView(), title: "Winter list", size: NSSize(width: 520, height: 340), toolbar: true)
+let notes = makeWindow(NotesView(), title: "Next year", size: NSSize(width: 520, height: 340), toolbar: true)
 let term = makeWindow(TerminalView(command: command), title: "chuxue — -zsh — 80×20", size: NSSize(width: 500, height: 270), toolbar: false)
 
 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
     try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+    var failed = false
     for (name, w) in [("notes", notes), ("terminal", term)] {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         p.arguments = ["-x", "-o", "-l\(w.windowNumber)", "\(out)/win_\(name).png"]
         try? p.run(); p.waitUntilExit()
         print(name, w.frame, p.terminationStatus)
+        failed = failed || p.terminationStatus != 0
     }
-    exit(0)
+    // screencapture can't see windows while the screen is locked or without Screen Recording access.
+    if failed { FileHandle.standardError.write("windows: capture failed; is the screen locked?\n".data(using: .utf8)!) }
+    exit(failed ? 1 : 0)
 }
 app.run()

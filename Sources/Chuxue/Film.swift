@@ -6,12 +6,21 @@ import Metal
 /// the pointer), stepped at exactly 60 fps and piped to ffmpeg. Inputs, from scripts/film.sh:
 /// <dir>/wallpaper.png, <dir>/win_notes.png, <dir>/win_terminal.png.
 enum Film {
-    static let W: CGFloat = 1280, H: CGFloat = 800, S: CGFloat = 2
+    // CHUXUE_FILM_SIZE=<w>x<h> stages a desktop of another shape, for the 2:1 social card.
+    private static let size = (ProcessInfo.processInfo.environment["CHUXUE_FILM_SIZE"] ?? "1280x800").split(separator: "x").compactMap { Double($0) }
+    static let W = CGFloat(size.first ?? 1280), H = CGFloat(size.count > 1 ? size[1] : 800), S: CGFloat = 2
     static let fps = 60.0
+    private static var elapsed = 0.0
 
     static func run(dir: String) -> Never {
         guard let r = Renderer() else { fail("no Metal") }
         rng = RNG(seed: UInt64(ProcessInfo.processInfo.environment["CHUXUE_FILM_SEED"] ?? "7") ?? 7)
+        // CHUXUE_FILM_TRIAL (with CHUXUE_OWNED=0): the scene plays as a free user's trial, on the film's clock.
+        let filmStart = Date()
+        Store.clock = { filmStart.addingTimeInterval(elapsed) }
+        if ProcessInfo.processInfo.environment["CHUXUE_FILM_TRIAL"] != nil, let id = SceneID(rawValue: Settings.shared.sceneMode) {
+            Store.shared.startTrial(id)
+        }
         let world = World()
 
         let screen = CGRect(x: 0, y: 0, width: W, height: H)
@@ -80,6 +89,7 @@ enum Film {
             if down && !wasDown && world.playMode { world.userClick(at: cur) }
             wasDown = down
             t += 1 / fps
+            elapsed += 1 / fps
             world.advance(to: t)
             coach?.tick(now: t)
         }
