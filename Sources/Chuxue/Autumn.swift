@@ -1,9 +1,10 @@
 import Foundation
 import simd
 
-/// 红叶: maple and ginkgo leaves come down and lie in drifts on the Dock and the window tops.
-/// Squirrels live there. ⌥-click drops a few acorns for them; ⌥-hold takes up a bamboo rake,
-/// and leaves raked into a heap are something a squirrel cannot resist diving into.
+/// 红叶: maple and ginkgo leaves come down and lie in drifts on the Dock and the window tops, and
+/// now and then a gust sweeps a flurry of them off. Squirrels live there. ⌥-click drops a few acorns
+/// for them; ⌥-hold takes up a bamboo rake, and leaves raked into a heap are something a squirrel
+/// cannot resist diving into.
 /// The last week of October it turns to Halloween: jack-o'-lanterns, a low moon, bats.
 final class Autumn {
     struct Acorn { var id: Int; var p: V2; var v: V2; var surf: Surface?; var rot: Float; var vr: Float
@@ -21,6 +22,7 @@ final class Autumn {
     private var nextId = 1
     private var nextBats: Float = 6
     private var dusk: Float = 0
+    private lazy var gust = Gust(world: world, kind: 5, size: 13...19, nearSize: 26...36, rate: 120)
     /// The rake in hand: where its tines touch, how it leans, how fast it moves.
     private(set) var rake: (p: V2, tilt: Float, v: V2)?
     private var lastRake: V2?
@@ -42,7 +44,7 @@ final class Autumn {
 
     init(world: World) { self.world = world }
 
-    func reset() { acorns.removeAll(); bats.removeAll(); pumpkins.removeAll(); rake = nil; lastRake = nil; dusk = 0; heap = nil }
+    func reset() { acorns.removeAll(); bats.removeAll(); pumpkins.removeAll(); rake = nil; lastRake = nil; dusk = 0; heap = nil; gust.reset() }
 
     var moon: (p: V2, r: Float)? {
         guard active, halloween, let s = world.desk.screens.first else { return nil }
@@ -52,6 +54,7 @@ final class Autumn {
 
     func update(_ dt: Float, pointer: V2, held: Bool) {
         clock += dt
+        gust.update(dt, active: active)
         guard active else { if !acorns.isEmpty || !pumpkins.isEmpty || !bats.isEmpty { reset() }; return }
         dusk = min(dusk + dt / 10, 1)
         updateAcorns(dt)

@@ -1,9 +1,9 @@
 import Foundation
 import simd
 
-/// Lunar New Year through the Lantern Festival: red lanterns hung along the top of the sky,
-/// firecrackers on ⌥-click, and on ⌥-hold the 青 (a lettuce tied with a red packet) for a lion
-/// on the Dock to snatch. On the last nights (元宵) sky lanterns rise.
+/// Lunar New Year through the Lantern Festival: red lanterns hung along the top of the sky, a
+/// string of firecrackers going off now and then, more on ⌥-click, and on ⌥-hold the 青 (a lettuce
+/// tied with a red packet) for a lion on the Dock to snatch. On the last nights (元宵) sky lanterns rise.
 final class NewYear {
     struct Hanging { var x: Float; var top: Float; var len: Float; var style: Int; var ang: Float = 0; var av: Float = 0; var seed: Float; var r: Float }
     struct SkyLantern { var p: V2; var t: Float = 0; var life: Float; var r: Float; var seed: Float; var rise: Float }
@@ -20,12 +20,13 @@ final class NewYear {
     private(set) var flashes: [Flash] = []
     private(set) var qing: Qing?
     private var nextSky: Float = 0
+    private var nextString: Float = 10
     private var layoutKey = ""
     private var clock: Float = 0
 
     init(world: World) { self.world = world }
 
-    func reset() { hangs.removeAll(); sky.removeAll(); crackers.removeAll(); flashes.removeAll(); qing = nil; layoutKey = "" }
+    func reset() { hangs.removeAll(); sky.removeAll(); crackers.removeAll(); flashes.removeAll(); qing = nil; layoutKey = ""; nextString = clock + 10 }
 
     // MARK: Update
 
@@ -68,6 +69,10 @@ final class NewYear {
             }
         }
         crackers.removeAll { $0.popped >= $0.n && $0.t > $0.dur + 0.3 }
+        if clock > nextString {
+            nextString = clock + rng.r(45, 90)
+            hangString()
+        }
         for i in flashes.indices { flashes[i].t += dt }
         flashes.removeAll { $0.t > 0.35 }
 
@@ -103,6 +108,19 @@ final class NewYear {
         crackers.append(Cracker(top: p, n: n, dur: Float(n) * 0.075))
         world.sound?.crackle(x: p.x, n: n)
         world.cast.startle(at: p)
+    }
+
+    /// Now and then a string goes off under the eaves of the front window, as from a doorway on the
+    /// street; with no window, under a lantern.
+    private func hangString() {
+        if let w = world.desk.windows.first(where: { $0.rect.width > 240 && Float($0.rect.minY) > world.minY + 60 }) {
+            let inset = CGFloat(rng.r(28, 64))
+            let x = rng.chance(0.5) ? w.rect.minX + inset : w.rect.maxX - inset
+            firecrackers(at: V2(Float(x), Float(w.rect.minY) + 1))
+        } else if let h = hangs.randomElement(using: &rng) {
+            let radY = h.style == 1 ? h.r * 1.3 : h.r * 0.84
+            firecrackers(at: V2(h.x, h.top) + V2(sin(h.ang), cos(h.ang)) * (h.len + h.r * 0.2 + radY * 2 + h.r * 1.1))
+        }
     }
 
     static func crackerY(_ c: Cracker, _ k: Int) -> Float { c.top.y + 8 + Float(c.n - 1 - k) * 3.4 }

@@ -14,6 +14,9 @@ final class Store: ObservableObject {
     @Published private(set) var trial: (scene: SceneID, until: Date)?
     static let trialLength: TimeInterval = 90
 
+    /// Trials run on this clock; a film runs them on its own.
+    static var clock: () -> Date = { Date() }
+
     private static let publicKey = "SCv1RnHRxlASuSCu/HWQVljjYSMFX8OTh1EMqMetXgk="
     private let d = UserDefaults.standard
     private var trialTimer: Timer?
@@ -25,9 +28,9 @@ final class Store: ObservableObject {
 
     /// Where the Collection is bought: Alipay and WeChat through 爱发电 for Simplified Chinese, a card checkout elsewhere.
     static var checkout: URL {
-        URL(string: L("https://github.com/billpwchan/chuxue/blob/main/README.zh-CN.md#收藏版",
-                      "https://github.com/billpwchan/chuxue/blob/main/README.zh-CN.md#收藏版",
-                      "https://github.com/billpwchan/chuxue#the-collection")
+        URL(string: L("https://github.com/billpwchan/chuxue/blob/main/README.zh-CN.md#免费和收藏版",
+                      "https://github.com/billpwchan/chuxue/blob/main/README.zh-CN.md#免费和收藏版",
+                      "https://github.com/billpwchan/chuxue#free-and-the-collection")
             .addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed)!)!
     }
 
@@ -35,10 +38,10 @@ final class Store: ObservableObject {
 
     func isOpen(_ id: SceneID, on date: Date = Date()) -> Bool { owned || id.isFree(on: date) }
 
-    func isTrying(_ id: SceneID) -> Bool { trial.map { $0.scene == id && $0.until > Date() } ?? false }
+    func isTrying(_ id: SceneID) -> Bool { trial.map { $0.scene == id && $0.until > Store.clock() } ?? false }
 
     func startTrial(_ id: SceneID) {
-        trial = (id, Date().addingTimeInterval(Store.trialLength))
+        trial = (id, Store.clock().addingTimeInterval(Store.trialLength))
         trialTimer?.invalidate()
         trialTimer = Timer.scheduledTimer(withTimeInterval: Store.trialLength, repeats: false) { [weak self] _ in
             self?.trial = nil

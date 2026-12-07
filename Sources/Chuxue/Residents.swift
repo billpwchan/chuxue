@@ -17,7 +17,6 @@ extension SceneID {
         case .rain: return .frog
         case .autumn: return .squirrel
         case .qixi: return .magpie
-        default: return nil
         }
     }
 }

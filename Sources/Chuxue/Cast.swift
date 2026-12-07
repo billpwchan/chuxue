@@ -13,6 +13,7 @@ final class Ball {
     weak var surf: Surface?
     var carried = false
     var age: Float = 0
+    let seed = Float(rng.i(256))
     init(p: V2, r: Float, surf: Surface?) { self.p = p; self.r = r; self.surf = surf }
 }
 
@@ -320,8 +321,12 @@ final class Cast {
         grabbed = nil
         wasOn = false
         nextPound = 5
+        nextMoonViewing = clock + 34
     }
     private var nextPound: Float = 5
+    /// 赏月: when the rabbits next stop together to look at the moon, and until when.
+    private var nextMoonViewing: Float = 34
+    private var moonViewing: Float = 0
     private var nextDive: Float = 0
     private var nextForage: Float = 8
 
@@ -407,7 +412,7 @@ final class Cast {
         if clock > nextFight {
             nextFight = clock + rng.r(40, 90)
             let pairs = idle.flatMap { a in idle.filter { $0 !== a && $0.surf === a.surf && abs($0.x - a.x) > 60 && abs($0.x - a.x) < 460 }.map { (a, $0) } }
-            if let (a, b) = pairs.randomElement() {
+            if let (a, b) = pairs.randomElement(using: &rng) {
                 startThrow(a, at: .snowman(b), chain: 0)
             }
         }
@@ -415,7 +420,7 @@ final class Cast {
         if clock > nextBuild {
             nextBuild = clock + rng.r(60, 120)
             let building = men.contains { $0.project != nil }
-            if !building, men.count + 0 < maxPop, let s = world.stage, let a = idle.filter({ $0.surf === s }).randomElement() {
+            if !building, men.count + 0 < maxPop, let s = world.stage, let a = idle.filter({ $0.surf === s }).randomElement(using: &rng) {
                 let room = s.x1 - s.x0
                 if room > 300 {
                     let dir: Float = a.x - s.x0 < room / 2 ? 1 : -1
@@ -606,7 +611,7 @@ final class Cast {
             m.grudge = nil
             startThrow(m, at: g, chain: m.chain + 1); return
         }
-        guard m.timer <= 0 else { return }
+        guard m.timer <= 0, !(m.species == .rabbit && clock < moonViewing) else { return }
         if let s = m.surf, s.kind == .window {
             m.homeTimer += 1
             if m.homeTimer > 3 { hopOff(m); return }
@@ -1354,7 +1359,7 @@ final class Cast {
                 f4: V4(Float(h.type), h.rot, -1, 1), f5: V4(0, 0, 0, 1), f6: V4(10, h.headR, 0, 0)))
         }
         for b in balls {
-            front.append(sprite(.ball, b.p, r: b.r, a: fade, rot: b.rot, seed: Float(ObjectIdentifier(b).hashValue & 0xff), w: 0))
+            front.append(sprite(.ball, b.p, r: b.r, a: fade, rot: b.rot, seed: b.seed, w: 0))
         }
         for s in shots {
             switch s.kind {
@@ -1395,7 +1400,7 @@ extension Cast {
         let free = men.filter { $0.standing && [.idle, .walk, .wave].contains($0.act) && $0.watching == nil }
         if clock > nextBuild {
             nextBuild = clock + rng.r(35, 70)
-            if !men.contains(where: { $0.act == .senko }), let a = idle.randomElement() {
+            if !men.contains(where: { $0.act == .senko }), let a = idle.randomElement(using: &rng) {
                 a.act = .senko; a.senkoT = 0; a.t = 0
                 let (lo, hi) = span(a)
                 let others = free.filter { $0 !== a && $0.surf === a.surf }.sorted { abs($0.x - a.x) < abs($1.x - a.x) }.prefix(2)
@@ -1681,11 +1686,17 @@ extension Cast {
             }
         }
         // Someone pounds mochi now and then.
-        if clock > nextPound, ma.lantern == nil, !rabbits.contains(where: { $0.act == .pound }) {
+        if clock > nextPound, clock > moonViewing, ma.lantern == nil, !rabbits.contains(where: { $0.act == .pound }) {
             nextPound = clock + rng.r(25, 45)
             if let mo = ma.mortar, let m = free.filter({ $0.surf === mo.surf }).min(by: { abs($0.x - mo.x) < abs($1.x - mo.x) }) {
                 m.act = .pound; m.t = 0; m.hopT = -1; m.poundT = -1
             }
+        }
+        // 赏月: now and then they stop where they are, sit up and look at the moon together.
+        if clock > nextMoonViewing, ma.lantern == nil, ma.rise >= 1 {
+            nextMoonViewing = clock + rng.r(70, 120)
+            moonViewing = clock + rng.r(9, 12)
+            for m in free where m.act == .walk { m.walkTo = m.x }
         }
         // The pointer rests by a rabbit: it sits up and sniffs at it.
         inviteCooldown -= dt
@@ -1732,7 +1743,7 @@ extension Cast {
         else if clock < m.sniffUntil { focus = world.cursor }
         else if m.act == .idle, let moon = world.midAutumn.moon {
             if clock > m.moonUntil + 6 && rng.chance(dt * 0.12) { m.moonUntil = clock + rng.r(2.5, 4) }
-            if clock < m.moonUntil { focus = moon.p }
+            if clock < m.moonUntil || clock < moonViewing { focus = moon.p }
         }
         if let f = focus, m.act != .pound, m.act != .nibble {
             let d = f - m.headCenter
@@ -1744,6 +1755,15 @@ extension Cast {
             m.prop = 1
             m.squash.target = 1.06
             m.facing.target = m.side * 0.4
+        }
+        // 赏月: sat up in profile toward the moon, head raised, ears together, as under the lantern.
+        else if m.act == .idle && clock < moonViewing, let moon = world.midAutumn.moon, world.midAutumn.lantern == nil {
+            m.side = moon.p.x >= m.x ? 1 : -1
+            m.facing.target = m.side * 0.75
+            m.prop = 1
+            m.squash.target = 1.08
+            m.headDy.target = 1
+            m.earA.target = 0.08; m.earB.target = -0.08
         }
     }
 
@@ -1929,7 +1949,7 @@ extension Cast {
     fileprivate func birdSpot(_ m: Snowman, preferNear x: Float? = nil) -> (V2, Surface)? {
         let wins = world.surfaces.filter { $0.kind == .window && $0.alive && $0.n > 90 }
         for _ in 0..<10 {
-            let s: Surface? = (wins.isEmpty || rng.chance(0.55)) ? world.stage : wins.randomElement()
+            let s: Surface? = (wins.isEmpty || rng.chance(0.55)) ? world.stage : wins.randomElement(using: &rng)
             guard let s, s.n > 50 else { continue }
             var px = s.x0 + rng.r(24, Float(s.n) - 24)
             if let x, s === world.stage, rng.chance(0.6) { px = clampf(x + rng.r(-160, 160), s.x0 + 24, s.x1 - 24) }
@@ -1979,7 +1999,7 @@ extension Cast {
         // Now and then one moves to another spot, often a window top.
         if clock > nextBuild {
             nextBuild = clock + rng.r(7, 16)
-            if let m = birds.filter({ $0.standing && $0.act == .idle }).randomElement() { birdTakeOff(m) }
+            if let m = birds.filter({ $0.standing && $0.act == .idle }).randomElement(using: &rng) { birdTakeOff(m) }
         }
     }
 
@@ -2114,6 +2134,11 @@ extension Cast {
         }
     }
 
+    /// A shower comes on: every frog calls within a couple of seconds.
+    func frogChorus() {
+        for m in men where m.species == .frog && m.croakN == 0 { m.nextCroak = clock + rng.r(0.6, 2.8) }
+    }
+
     fileprivate func frogOverlay(_ m: Snowman, _ dt: Float) {
         if m.act == .wave { m.act = .idle; m.squash.v -= 3; m.croakN = 1; m.croakT = 0 }
         // Frogs sit and wait: a long rest after every move.
@@ -2191,7 +2216,7 @@ extension Cast {
         // Foraging in the leaves now and then
         if clock > nextForage {
             nextForage = clock + rng.r(7, 14)
-            if let m = free.filter({ $0.act == .idle }).randomElement(), let x = leafySpot(m) {
+            if let m = free.filter({ $0.act == .idle }).randomElement(using: &rng), let x = leafySpot(m) {
                 m.digX = x; m.act = .forage; m.t = 0; m.hopT = -1; m.poundT = -1
             }
         }

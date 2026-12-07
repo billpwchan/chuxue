@@ -139,17 +139,42 @@ final class Fireworks {
         if rng.chance(0.4), world.desk.windows.contains(where: { $0.rect.width > 300 }) {
             p.append((5, { [unowned self] in self.niagara() }))
         }
-        for k in 0..<Int(rng.r(9, 14.99)) {
-            p.append((rng.r(0.12, 0.32).d, { [unowned self] in self.launchRandom(size: rng.r(0.45, 0.75), quick: true) }))
-            if k % 4 == 3 { p.append((0.2, { [unowned self] in self.fan() })) }
+        starmine(&p)
+        // On a trial the programme runs a second half so its 尺玉 lands just before the trial ends:
+        // the last thing seen is the biggest, not an empty sky.
+        if let t = Store.shared.trial, t.scene == .fireworks {
+            var spare = t.until.timeIntervalSince(Store.clock()) - 8 - p.reduce(0) { $0 + $1.wait } - 3.2 - 5.5 - 2.2
+            if spare > 7 {
+                let mine = p.count
+                starmine(&p)
+                let mineDur = p[mine...].reduce(0) { $0 + $1.wait }
+                let tail = Array(p[mine...])
+                p.removeSubrange(mine...)
+                spare -= mineDur
+                while spare > 3 {
+                    let gap = rng.r(2.2, 3).d
+                    p.append((0.35, { [unowned self] in self.launchRandom(size: rng.r(0.6, 0.85), quick: false) }))
+                    p.append((gap, { [unowned self] in self.launchRandom(size: rng.r(0.6, 0.85), quick: false) }))
+                    spare -= 0.35 + gap
+                }
+                p.append((max(spare, 0), {}))
+                p += tail
+            }
         }
         p.append((3.2, {}))
         p.append((5.5, { [unowned self] in
-            self.launchRandom(size: rng.r(1.3, 1.5), quick: false, shell: [.kamuro, .henka, .yanagi].randomElement()!)
+            self.launchRandom(size: rng.r(1.3, 1.5), quick: false, shell: [.kamuro, .henka, .yanagi].randomElement(using: &rng)!)
         }))
         p += finale()
         p.append((rng.r(18, 28).d, {}))
         return p
+    }
+
+    private func starmine(_ p: inout [(wait: Double, act: () -> Void)]) {
+        for k in 0..<Int(rng.r(9, 14.99)) {
+            p.append((rng.r(0.12, 0.32).d, { [unowned self] in self.launchRandom(size: rng.r(0.45, 0.75), quick: true) }))
+            if k % 4 == 3 { p.append((0.2, { [unowned self] in self.fan() })) }
+        }
     }
 
     /// The crowd goes quiet, then one shell takes the sky.
@@ -174,7 +199,7 @@ final class Fireworks {
         guard let s = sky else { return }
         let x = Float(s.minX) + Float(s.width) * rng.r(0.12, 0.88)
         let topY = Float(s.minY) + Float(s.height) * rng.r(0.16, quick ? 0.42 : 0.34)
-        let pick = shell ?? [.botan, .kiku, .kiku, .yanagi, .henka, .ring, .palm, .crossette, .senrin, .strobe, .kiku, .botan].randomElement()!
+        let pick = shell ?? [.botan, .kiku, .kiku, .yanagi, .henka, .ring, .palm, .crossette, .senrin, .strobe, .kiku, .botan].randomElement(using: &rng)!
         launch(pick, to: V2(x + rng.r(-40, 40), topY), size: size)
     }
 
@@ -183,8 +208,8 @@ final class Fireworks {
         guard let s = sky else { return }
         let from = V2(to.x + rng.r(-30, 30), Float(s.maxY) + 30)
         let dur = arriveIn ?? Double(clampf((from.y - to.y) / Float(s.height) * 2.1, 0.7, 2.4)) * Double(0.85 + 0.25 * size)
-        let c = Int.random(in: 0..<Fireworks.palette.count)
-        var c2 = Int.random(in: 0..<Fireworks.palette.count)
+        let c = Int.random(in: 0..<Fireworks.palette.count, using: &rng)
+        var c2 = Int.random(in: 0..<Fireworks.palette.count, using: &rng)
         if c2 == c { c2 = (c + 3) % Fireworks.palette.count }
         rising.append(Rising(from: from, to: to, t0: clock, dur: dur, shell: shell, size: size, col: c, col2: c2))
         world.sound?.launch(x: from.x, size: size)
@@ -198,7 +223,7 @@ final class Fireworks {
         // The hand's 尺玉 ends the act under way; the next one starts after the hush.
         if byHand { program.removeAll() }
         let from = V2(p.x + rng.r(-12, 12), Float(s.maxY) + 30)
-        let c = Int.random(in: 0..<Fireworks.palette.count)
+        let c = Int.random(in: 0..<Fireworks.palette.count, using: &rng)
         rising.append(Rising(from: from, to: p, t0: clock, dur: 2.5, shell: .kiku, size: 2, col: c, col2: (c + 4) % Fireworks.palette.count, shaku: true))
         world.sound?.launch(x: from.x, size: 2.2)
     }
@@ -267,7 +292,7 @@ final class Fireworks {
         }
         let small: [Shell] = [.botan, .kiku, .ring, .crossette, .strobe, .palm]
         let big: [Shell] = [.kiku, .henka, .kamuro, .yanagi, .senrin]
-        launch((c < 0.4 ? small : big).randomElement()!, to: h.at, size: 0.62 + c * 0.95 + rng.r(0, 0.1))
+        launch((c < 0.4 ? small : big).randomElement(using: &rng)!, to: h.at, size: 0.62 + c * 0.95 + rng.r(0, 0.1))
     }
 
     static func riseAt(_ r: Rising, _ u: Float) -> V2 {
@@ -296,7 +321,7 @@ final class Fireworks {
         let base = world.desk.dock.map { V2(Float($0.midX), Float($0.minY)) } ?? V2(Float(s.midX), Float(s.maxY))
         let x0 = base.x + rng.r(-Float(s.width) * 0.3, Float(s.width) * 0.3)
         let n = Int(rng.r(5, 9))
-        let col = Fireworks.palette[[2, 3, 7].randomElement()!]
+        let col = Fireworks.palette[[2, 3, 7].randomElement(using: &rng)!]
         for k in 0..<n {
             let a = (Float(k) / Float(n - 1) - 0.5) * 1.1 + rng.r(-0.04, 0.04)
             let sp = Float(s.height) * rng.r(0.95, 1.15)
@@ -309,7 +334,7 @@ final class Fireworks {
     /// ナイアガラ: a curtain of gold sparks pouring from the bottom edge of a window. It starts just
     /// below the edge, so windows in front of that one hide it as they would anything outside.
     func niagara() {
-        guard let w = world.desk.windows.filter({ $0.rect.width > 300 }).randomElement() else { return }
+        guard let w = world.desk.windows.filter({ $0.rect.width > 300 }).randomElement(using: &rng) else { return }
         let y = Float(w.rect.maxY) + 1.5
         let x0 = Float(w.rect.minX) + 12, x1 = Float(w.rect.maxX) - 12
         let start = clock
@@ -541,7 +566,7 @@ final class Fireworks {
             sphere(p, n: 30, speed: v * 0.5, k: k, g: 30, life: (0.5, 0.7), col: Fireworks.gold, tail: 0.1, bright: 0.6)
             for d in sphereDirs(Int(9 * size + 5)) {
                 let q = p + V2(d.x, d.y) * R * 0.75
-                let colk = Fireworks.palette.randomElement()!
+                let colk = Fireworks.palette.randomElement(using: &rng)!
                 events.append(Event(at: clock + Double(rng.r(0.35, 0.75)), run: { [unowned self] in
                     self.sphere(q, n: 26, speed: v * 0.24, k: k, g: 30, life: (0.9, 1.3), col: colk, tail: 0.05, bright: 1.1)
                     self.lights.append(Light(p: q, col: colk, t0: self.clock, peak: 0.25, radius: R * 0.5))

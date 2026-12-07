@@ -7,17 +7,14 @@ import simd
 final class Sakura {
     unowned let world: World
     var active = false
-    private var nextGust: Float = 12
-    private var gustT: Float = -1
-    private var gustAmp: Float = 0
-    private var clock: Float = 0
+    private lazy var gust = Gust(world: world, kind: 4, size: 6...9.5, nearSize: 13...20, rate: 260)
     /// The sprig in hand: where the pointer holds it, and its sway.
     private(set) var sprig: (grip: V2, ang: Float, angV: Float)?
     private var lastGrip: V2?
 
     init(world: World) { self.world = world }
 
-    func reset() { gustT = -1; world.gust = 0; sprig = nil; lastGrip = nil; nextGust = clock + 12 }
+    func reset() { gust.reset(); sprig = nil; lastGrip = nil }
 
     /// Where a bird stands on the sprig (its feet).
     var perch: V2? {
@@ -30,21 +27,8 @@ final class Sakura {
     private func rot(_ v: V2, _ a: Float) -> V2 { V2(v.x * cos(a) + v.y * sin(a), -v.x * sin(a) + v.y * cos(a)) }
 
     func update(_ dt: Float, pointer: V2, held: Bool) {
-        clock += dt
-        guard active else { if world.gust != 0 { world.gust = 0 }; sprig = nil; return }
-        // Gusts: a swell of wind that lifts petals off the heaps and sends a flurry across.
-        if gustT < 0 && clock > nextGust {
-            gustT = 0
-            gustAmp = rng.r(150, 230) * rng.sign()
-            nextGust = clock + rng.r(22, 40)
-        }
-        if gustT >= 0 {
-            gustT += dt
-            let u = gustT / 3.4
-            world.gust = gustAmp * sin(min(u, 1) * .pi)
-            if u < 0.7 { flurry(dt) }
-            if u >= 1 { gustT = -1; world.gust = 0 }
-        }
+        gust.update(dt, active: active)
+        guard active else { sprig = nil; return }
         if held {
             var s = sprig ?? (pointer, 0.1, 0)
             let v = (pointer - (lastGrip ?? pointer)) / max(dt, 1e-3)
@@ -55,25 +39,6 @@ final class Sakura {
             sprig = s
             lastGrip = pointer
         } else { sprig = nil; lastGrip = nil }
-    }
-
-    /// Petals torn from the upwind edge and from the heaps.
-    private func flurry(_ dt: Float) {
-        let n = Int(rng.r(0, 1) < dt * 40 ? 2 : 0)
-        guard n > 0 else { return }
-        let fromLeft = gustAmp > 0
-        for _ in 0..<n {
-            let y = rng.r(world.minY, world.maxY - 60)
-            let x = fromLeft ? world.minX - 20 : world.maxX + 20
-            world.scatter(V2(x, y), v: V2(gustAmp * rng.r(1.2, 2.0), rng.r(-40, 20)), kind: 4, size: rng.r(4.5, 7.5))
-        }
-        for s in world.surfaces where s.alive {
-            guard s.n > 4, rng.chance(dt * 3) else { continue }
-            let x = s.x0 + rng.r(0, Float(s.n))
-            guard let i = s.cell(x), s.vis[i] != 0, s.h[i] > 0.6 else { continue }
-            s.h[i] = max(s.h[i] - 0.5, 0)
-            world.scatter(V2(x, s.topAt(x) - 2), v: V2(gustAmp * rng.r(0.6, 1.1), rng.r(-90, -30)), kind: 4, size: rng.r(4.5, 7))
-        }
     }
 
     /// ⌥-click: a handful of petals thrown into the air.

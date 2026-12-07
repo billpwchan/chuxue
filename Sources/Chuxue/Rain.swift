@@ -23,6 +23,10 @@ final class Rain {
     private(set) var canopy: (x: Float, y: Float, r: Float, h: Float)?
     private var tilt: Float = 0
     private var lastPointer: V2?
+    /// A heavier shower passes now and then, the first soon after the rain sets in: 0…1.
+    private(set) var shower: Float = 0
+    private var showerT: Float = -1
+    private var showerAt: Float = 26
 
     static let shaft: Float = 50
     static let radius: Float = 40
@@ -30,12 +34,22 @@ final class Rain {
 
     init(world: World) { self.world = world }
 
-    func reset() { drops.removeAll(); flies.removeAll(); terus.removeAll(); layoutKey = ""; canopy = nil }
+    func reset() {
+        drops.removeAll(); flies.removeAll(); terus.removeAll(); layoutKey = ""; canopy = nil
+        shower = 0; showerT = -1; showerAt = clock + 26
+    }
 
     func update(_ dt: Float, pointer: V2, held: Bool) {
         clock += dt
         guard active else { if !drops.isEmpty || !terus.isEmpty || !flies.isEmpty { reset() }; canopy = nil; return }
         layout()
+        if showerT < 0 && clock > showerAt { showerT = 0; world.cast.frogChorus() }
+        if showerT >= 0 {
+            showerT += dt
+            let u = showerT / 24
+            shower = pow(sin(min(u, 1) * .pi), 0.6)
+            if u >= 1 { showerT = -1; shower = 0; showerAt = clock + rng.r(80, 150) }
+        }
         swingTerus(dt)
         updateDrops(dt)
         updateFlies(dt)
@@ -68,7 +82,7 @@ final class Rain {
 
     private func updateDrops(_ dt: Float) {
         let area = world.desk.screens.reduce(Float(0)) { $0 + Float($1.width * $1.height) } / (1920 * 1080)
-        spawnAcc += dt * (2.5 + 8 * Float(world.settings.amount)) * area
+        spawnAcc += dt * (2.5 + 8 * Float(world.settings.amount)) * area * (1 + 2.5 * shower)
         while spawnAcc > 1 && drops.count < 360 {
             spawnAcc -= 1
             let u = rng.f()
@@ -188,7 +202,7 @@ final class Rain {
 
     func emit(sky: inout [SpriteGPU], front: inout [SpriteGPU], glass: inout [SpriteGPU], fade: Float) {
         guard active else { return }
-        world.skyVeil(&sky, alpha: 0.42 * fade, zenith: V3(0.12, 0.15, 0.19))
+        world.skyVeil(&sky, alpha: (0.42 + 0.18 * shower) * fade, zenith: V3(0.12, 0.15, 0.19))
         for t in terus {
             sky.append(SpriteGPU(a: V4(t.x, t.top, t.r, fade), b: V4(SK.teru.rawValue, t.ang, t.seed, t.len), c: .zero))
         }

@@ -367,11 +367,14 @@ private struct CollectionBox: View {
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
                 if entering && !thanks {
-                    TextField(L("粘贴兑换码", "貼上兌換碼", "Paste your key"), text: $ui.code)
+                    TextField(L("按 ⌘V 粘贴兑换码", "按 ⌘V 貼上兌換碼", "Paste your key with ⌘V"), text: $ui.code)
                         .textFieldStyle(.plain)
                         .font(.system(size: 11))
                         .focused($focused)
                         .onSubmit(submit)
+                        .onChange(of: ui.code) { _, text in
+                            if store.redeem(text) { ui.thank() }
+                        }
                         .onAppear { focused = true }
                 } else {
                     Text(subtitle)
@@ -415,14 +418,22 @@ private struct CollectionBox: View {
         if thanks { return L("谢谢你。以后的新场景也都在里面。", "謝謝你。以後的新場景也都在裡面。", "Thank you. New scenes will be in it too.") }
         if wrong { return L("这个兑换码不对，再看看？", "這個兌換碼不對，再看看？", "That key doesn’t look right.") }
         if store.trial != nil { return L("一分半后回到初雪。喜欢就收下。", "一分半後回到初雪。喜歡就收下。", "Back to First Snow in a minute and a half.") }
-        return L("初雪和节日当天免费，点场景可以试看。", "初雪和節日當天免費，點場景可以試看。", "First Snow and festival days are free. Tap a scene to try it.")
+        return L("初雪和节日当天免费，点场景可以试看。", "初雪和節日當天免費，點場景可以試看。", "First Snow and festival days are free. Click a scene to try it.")
     }
 
     private func toggleEntry() {
         if entering { ui.entering = false; ui.code = ""; return }
-        // A key already copied from the receipt is used at once.
-        if let s = NSPasteboard.general.string(forType: .string), store.redeem(s) { ui.thank(); return }
+        // A key already copied from the receipt is used at once, where reading the pasteboard raises no
+        // system alert; otherwise the field takes a ⌘V, which macOS always allows.
+        if Self.mayReadPasteboard, let s = NSPasteboard.general.string(forType: .string), store.redeem(s) { ui.thank(); return }
+        // Typing needs the app active; a menu-bar app isn't, until asked.
+        NSApp.activate()
         ui.entering = true
+    }
+
+    private static var mayReadPasteboard: Bool {
+        if #available(macOS 15.4, *) { return NSPasteboard.general.accessBehavior == .alwaysAllow }
+        return true
     }
 
     private func submit() {

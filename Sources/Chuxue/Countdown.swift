@@ -104,7 +104,7 @@ final class Countdown {
         if let s = shapes[text] { return s }
         if spacing == 0 { spacing = Countdown.dots(String(year), spacing: nil, n: Countdown.count).s }
         var pts = Countdown.dots(text, spacing: spacing, n: Countdown.count).pts
-        if pts.count > Countdown.count { pts = Array(pts.shuffled().prefix(Countdown.count)) }
+        if pts.count > Countdown.count { pts = Array(pts.shuffled(using: &rng).prefix(Countdown.count)) }
         shapes[text] = pts
         return pts
     }
@@ -242,7 +242,7 @@ final class Countdown {
             let fw = world.fireworks
             if z > 17 && z < 19 {
                 // the finale: a sky full at once
-                for _ in 0..<3 { fw.launchRandom(size: rng.r(1.0, 1.3), quick: false, shell: [.kamuro, .kiku, .yanagi].randomElement()!) }
+                for _ in 0..<3 { fw.launchRandom(size: rng.r(1.0, 1.3), quick: false, shell: [.kamuro, .kiku, .yanagi].randomElement(using: &rng)!) }
                 nextLaunch = clock + 2.2
             } else if z < 5, let s = world.desk.screens.first {
                 // While the year is up, shells open beside it, not over it
@@ -250,7 +250,7 @@ final class Countdown {
                 let left = b.c.x - w - Float(s.minX), right = Float(s.maxX) - (b.c.x + w)
                 let goLeft = left > 60 && (right < 60 || rng.chance(0.5))
                 let x = goLeft ? Float(s.minX) + rng.r(0, left) : b.c.x + w + rng.r(0, max(right, 1))
-                fw.launch([.kiku, .botan, .henka, .crossette].randomElement()!, to: V2(x, Float(s.minY) + Float(s.height) * rng.r(0.12, 0.4)), size: rng.r(0.55, 0.8))
+                fw.launch([.kiku, .botan, .henka, .crossette].randomElement(using: &rng)!, to: V2(x, Float(s.minY) + Float(s.height) * rng.r(0.12, 0.4)), size: rng.r(0.55, 0.8))
                 nextLaunch = clock + Double(rng.r(0.6, 1.2))
             } else {
                 fw.launchRandom(size: rng.r(0.6, 1.0), quick: rng.chance(0.4))

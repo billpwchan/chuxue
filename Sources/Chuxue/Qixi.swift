@@ -2,8 +2,9 @@ import Foundation
 import simd
 
 /// 七夕: night falls and the Milky Way comes out across the sky, Vega on one bank and Altair on
-/// the other. Magpies live on the Dock. Hold ⌥ and they fly up to make the bridge, more
-/// coming in from far off, and when it is whole the two stars cross it and meet in the middle.
+/// the other. Magpies live on the Dock. Soon after dark, and with ⌥ held whenever you like, they
+/// fly up to make the bridge, more coming in from far off, and when it is whole the two stars
+/// cross it and meet in the middle.
 /// A bamboo stands at the end of the Dock hung with paper wishes; ⌥-click hangs another.
 final class Qixi {
     struct Bird { var p: V2; var from: V2; var ctrl: V2; var t: Float = 0; var dur: Float; var delay: Float
@@ -28,6 +29,9 @@ final class Qixi {
     private var strips: [Strip] = []
     private var sway: Float = 0, swayV: Float = 0
     private var nextWish = 0
+    /// The first time, and now and then after, the magpies come on their own; ⌥-hold calls them any time.
+    private var autoAt: Float = 42
+    private var autoUntil: Float = -1
 
     /// Where the stars are in the Milky Way picture (Resources/milkyway.jpg, galactic l 100°…−30°, b ±30°).
     static let vegaUV = V2(0.2503, 0.1786), altairUV = V2(0.4017, 0.6486)
@@ -43,6 +47,7 @@ final class Qixi {
     func reset() {
         night = 0; heldFor = 0; bridgeOn = false; claims.removeAll(); birds.removeAll(); meet = -1; together = 0
         sparks.removeAll(); strips.removeAll(); sway = 0; swayV = 0
+        autoAt = clock + 42; autoUntil = -1
     }
 
     // MARK: The sky
@@ -156,7 +161,12 @@ final class Qixi {
         layoutStrips()
         swingStrips(dt, pointer: pointer)
         heldFor = held ? heldFor + dt : 0
-        let want = heldFor > 0.4 && night > 0.6
+        if clock > autoAt && night > 0.95 {
+            autoAt = clock + rng.r(480, 720)
+            // Not over a bridge someone is already holding up, or it would rebuild the moment they let go.
+            if !bridgeOn { autoUntil = clock + 26 }
+        }
+        let want = (heldFor > 0.4 || clock < autoUntil) && night > 0.6
         if want && !bridgeOn { bridgeOn = true; spawnAt = clock + 0.15; meet = -1; together = 0 }
         if !want && bridgeOn {
             bridgeOn = false; claims.removeAll(); meet = -1
@@ -166,7 +176,7 @@ final class Qixi {
             spawnAt = -1
             // Those from the Dock have chosen; the rest come in from far off on either side.
             let taken = Set(claims.values)
-            let free = (0..<Qixi.slotCount).filter { !taken.contains($0) }.shuffled()
+            let free = (0..<Qixi.slotCount).filter { !taken.contains($0) }.shuffled(using: &rng)
             for (k, i) in free.enumerated() {
                 guard let to = slotPoint(i), let s = world.desk.screens.first else { continue }
                 let left = to.x < Float(s.midX) ? rng.chance(0.8) : rng.chance(0.2)

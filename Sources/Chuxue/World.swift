@@ -375,10 +375,10 @@ final class World {
     }
 
     /// Paper, petals or leaves thrown into the air; they tumble down and heap where they land.
-    func scatter(_ p: V2, v: V2, kind: UInt8, size: Float, seed: Float? = nil) {
+    func scatter(_ p: V2, v: V2, kind: UInt8, size: Float, seed: Float? = nil, near: Bool = false) {
         guard flakes.count < 9000 else { return }
-        var f = Flake(p: p, v: v, fall: kind == 8 ? 560 : (kind == 4 ? rng.r(24, 40) : (kind == 5 ? rng.r(30, 52) : rng.r(45, 75))), size: size,
-                      alpha: kind == 8 ? rng.r(0.45, 0.7) : 1, layer: 1, kind: kind,
+        var f = Flake(p: p, v: v, fall: kind == 8 ? 560 : (kind == 4 ? rng.r(24, 40) : (kind == 5 ? rng.r(30, 52) : rng.r(45, 75))) * (near ? 2.2 : 1), size: size,
+                      alpha: kind == 8 ? rng.r(0.45, 0.7) : (near ? rng.r(0.45, 0.65) : 1), layer: near ? 2 : 1, kind: kind,
                       phase: rng.r(0, 6.28), sway: rng.r(8, 18), swayF: rng.r(0.6, 1.3), rot: rng.r(0, 6.28), spin: rng.r(-9, 9), seed: seed ?? rng.f())
         f.v = v
         flakes.append(f)
@@ -405,7 +405,7 @@ final class World {
         if scene == .fireworks {
             // Fireworks.handTick reads the whole press: a tap is a small shell, a long press a bigger one.
         } else if scene == .countdown && countdown.running {
-            fireworks.launch([.kiku, .botan, .henka, .ring, .kamuro].randomElement()!, to: p, size: rng.r(0.7, 1.0))
+            fireworks.launch([.kiku, .botan, .henka, .ring, .kamuro].randomElement(using: &rng)!, to: p, size: rng.r(0.7, 1.0))
         } else if scene == .lunarNewYear {
             newYear.firecrackers(at: p)
         } else if scene == .midAutumn {
@@ -764,6 +764,9 @@ final class World {
             case 1: f.size = rng.r(16, 26); f.fall = rng.r(640, 880); f.alpha = rng.r(0.4, 0.62)
             default: f.size = rng.r(46, 70); f.fall = rng.r(1100, 1400); f.alpha = rng.r(0.08, 0.15)
             }
+            // In a passing shower the drops come heavier, not only more of them.
+            let heavy = rain.shower
+            f.size *= 1 + 0.3 * heavy; f.alpha = min(f.alpha * (1 + 0.5 * heavy), 0.85)
             f.v = V2(wind * 1.4, f.fall)
             return f
         }
@@ -803,7 +806,7 @@ final class World {
     private var targets: (Int, Int, Int) {
         let a = Float(settings.amount)
         let area = desk.screens.reduce(Float(0)) { $0 + Float($1.width * $1.height) } / (1920 * 1080)
-        let on: Float = settings.snowing ? firstSnowFall : 0
+        let on: Float = settings.snowing ? firstSnowFall * (scene.fall == .rain ? 1 + 2.4 * rain.shower : 1) : 0
         let d = scene.fall.density
         return (Int((260 + 1500 * a) * area * on * d.0), Int((80 + 640 * a) * area * on * d.1), Int((3 + 26 * a) * area * on * d.2))
     }

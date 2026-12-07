@@ -5,7 +5,8 @@ typealias V2 = SIMD2<Float>
 typealias V3 = SIMD3<Float>
 typealias V4 = SIMD4<Float>
 
-struct RNG {
+/// The one source of randomness for everything on screen, so a film with a fixed seed comes out the same every time.
+struct RNG: RandomNumberGenerator {
     private var s: UInt64
     init(seed: UInt64 = UInt64(Date().timeIntervalSince1970 * 1000) | 1) { s = seed }
     mutating func next() -> UInt64 { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s }
