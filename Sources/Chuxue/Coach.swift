@@ -45,7 +45,8 @@ final class Coach {
 
         switch stage {
         case .none:
-            guard now - settledAt > 4, !shownThisRun.contains(current), !done(current),
+            // In the app's first snow, wait for a snowman to be there to throw at.
+            guard now - settledAt > 4, (world.firstSnowAge ?? 99) > 32, !shownThisRun.contains(current), !done(current),
                   d.integer(forKey: key(current, "shown")) < Coach.maxShows, canPlay(current) else { return }
             shownThisRun.insert(current)
             d.set(d.integer(forKey: key(current, "shown")) + 1, forKey: key(current, "shown"))
