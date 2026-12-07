@@ -45,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             nextTrack: { [weak self] in
                 let s = Settings.shared
                 s.track = (s.track + 1) % MusicBox.songs.count
-                if s.music { self?.music.play(track: s.track) }
+                if s.music && s.targetScene.hasCarols { self?.music.play(track: s.track) }
             },
             openAccessibility: {
                 let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
@@ -69,7 +69,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         music.setVolume(s.volume)
         music.onTrackChange = { i in DispatchQueue.main.async { Settings.shared.track = i } }
         s.$music.dropFirst().sink { [weak self] on in
-            if on { self?.music.play(track: Settings.shared.track) } else { self?.music.stop() }
+            DispatchQueue.main.async { self?.syncMusic() }
+        }.store(in: &bag)
+        s.$sceneMode.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.syncMusic() }
         }.store(in: &bag)
         s.$volume.sink { [weak self] v in self?.music.setVolume(v) }.store(in: &bag)
         s.$language.dropFirst().sink { [weak self] _ in
@@ -78,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.statusItem.button?.setAccessibilityLabel(L("初雪", "初雪", "Chuxue"))
             }
         }.store(in: &bag)
-        if s.music { music.play(track: s.track) }
+        syncMusic()
 
         // The first launch shows where the controls live: a menu bar icon is easy to miss.
         let firstRun = !UserDefaults.standard.bool(forKey: "welcomed")
@@ -86,6 +89,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             UserDefaults.standard.set(true, forKey: "welcomed")
             DispatchQueue.main.asyncAfter(deadline: .now() + (firstRun ? 2.5 : 1.2)) { [weak self] in self?.togglePanel() }
         }
+    }
+
+    /// Carols play only while a winter scene is on and the music box is switched on.
+    private func syncMusic() {
+        let s = Settings.shared
+        let want = s.music && s.targetScene.hasCarols
+        if want && !music.playing { music.play(track: s.track) } else if !want && music.playing { music.stop() }
     }
 
     @objc private func togglePanel() {

@@ -27,13 +27,12 @@ enum SceneID: String, CaseIterable, Identifiable {
         case .sakura: return .petals
         case .autumn: return .leaves
         case .rain: return .rain
-        case .midAutumn: return .osmanthus
-        case .lunarNewYear, .qixi, .fireworks: return .none
+        case .lunarNewYear, .qixi, .fireworks, .midAutumn: return .none
         }
     }
 
     enum Fall {
-        case none, snow, petals, leaves, osmanthus, rain
+        case none, snow, petals, leaves, rain
         /// Whether what falls heaps up on the Dock and the windows.
         var piles: Bool { self == .snow || self == .petals || self == .leaves }
         /// How many fall, relative to snow, in the far, middle and near layers.
@@ -42,7 +41,6 @@ enum SceneID: String, CaseIterable, Identifiable {
             case .snow: return (1, 1, 1)
             case .petals: return (0.3, 0.28, 0.3)
             case .leaves: return (0.14, 0.1, 0.12)
-            case .osmanthus: return (0.14, 0.12, 0)
             case .rain: return (0.55, 0.6, 0.5)
             case .none: return (0, 0, 0)
             }
@@ -61,6 +59,8 @@ enum SceneID: String, CaseIterable, Identifiable {
 
     var hasSnowmen: Bool { self == .snow || self == .countdown }
     var hasLights: Bool { self == .snow || self == .countdown }
+    /// The music box plays carols, so it belongs to the winter scenes only.
+    var hasCarols: Bool { self == .snow || self == .countdown }
 
     /// The scene the calendar asks for on a given day (northern hemisphere seasons;
     /// lunar festivals from the Chinese calendar, so they move with it every year).
@@ -107,7 +107,7 @@ enum SceneID: String, CaseIterable, Identifiable {
 /// What each scene offers the hand, in the words the panel and the desktop hints use.
 struct SceneGuide {
     /// `press` and `stroke` are mouse gestures made while ⌥ is held, like `click`.
-    enum Gesture { case hold, click, press, stroke, drag, rest, calendar }
+    enum Gesture { case hold, click, drag, rest, calendar }
     struct Tip { let gesture: Gesture; let text: String }
 
     /// When the calendar brings the scene on its own.
@@ -153,7 +153,7 @@ extension SceneID {
             return SceneGuide(when: L("3 月中至 4 月", "3 月中至 4 月", "Mid-March to April"),
                               hold: L("举一枝樱花，绣眼鸟会飞来停", "舉一枝櫻花，繡眼鳥會飛來停", "Hold out a sprig and a white-eye perches"),
                               click: L("撒一把花瓣", "撒一把花瓣", "Toss a handful of petals"),
-                              more: [.init(gesture: .stroke, text: L("刮起一阵花吹雪", "颳起一陣花吹雪", "Whip up a flurry of petals"))],
+                              more: [],
                               residents: L("绣眼鸟", "繡眼鳥", "White-eyes"))
         case .rain:
             return SceneGuide(when: L("5 月至 7 月下旬", "5 月至 7 月下旬", "May to late July"),
@@ -169,11 +169,8 @@ extension SceneID {
         case .fireworks:
             return SceneGuide(when: L("7 月下旬至 8 月", "7 月下旬至 8 月", "Late July to August"),
                               hold: L("点一根线香花火，手稳住别晃", "點一根線香花火，手穩住別晃", "Light a sparkler and keep it steady"),
-                              click: L("放一发烟花", "放一發煙花", "Launch a shell"),
-                              more: [
-                                  .init(gesture: .press, text: L("蓄力，蓄满是一发尺玉", "蓄力，蓄滿是一發尺玉", "Charge it; a full charge is the big one")),
-                                  .init(gesture: .stroke, text: L("在天上画个形状，烟花照着开", "在天上畫個形狀，煙花照著開", "Draw a shape; the shell opens in it")),
-                              ],
+                              click: L("放一发烟花，按得越久越大", "放一發煙花，按得越久越大", "Launch a shell; hold for a bigger one"),
+                              more: [],
                               residents: L("浴衣小孩", "浴衣小孩", "Kids in yukata"))
         case .midAutumn:
             return SceneGuide(when: L("农历八月十五前后", "農曆八月十五前後", "Around the 15th of the 8th lunar month"),
@@ -198,7 +195,6 @@ extension SceneID.Fall {
         case .rain: return (L("雨量", "雨量", "Rainfall"), "cloud.drizzle", "cloud.heavyrain.fill")
         case .petals: return (L("落花", "落花", "Petals"), "camera.macro", "camera.macro")
         case .leaves: return (L("落叶", "落葉", "Leaves"), "leaf", "leaf.fill")
-        case .osmanthus: return (L("桂花", "桂花", "Osmanthus"), "sparkle", "sparkles")
         case .none: return nil
         }
     }

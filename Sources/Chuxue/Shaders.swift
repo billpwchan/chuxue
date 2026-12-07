@@ -521,10 +521,16 @@ fragment float4 spriteF(SpOut in [[stage_in]], constant U& u [[buffer(1)]], devi
         if (occluded(wpos, occ, u.occN)) discard_fragment();
     }
     if (int(k + 0.5) >= 11) return festiveF(in, u, moonTex, skyTex);
-    if (int(k + 0.5) == 10) {  // night veil: the sky darkens as a show begins, deepest overhead
+    if (int(k + 0.5) == 10) {  // the scene's sky over the desktop: deepest overhead, a lighter band low down
         float t = saturate((in.local.y - in.a.y) / max(in.c.y, 1.0));
-        float a = in.a.w * mix(1.0, 0.5, t * t);
-        return float4(in.b.yzw * a, a);
+        float a = in.a.w * mix(1.0, 0.8, t * t);
+        float3 zen = in.b.yzw;
+        // Near the horizon the air holds the town's light: lighter, and warmer by c.z.
+        float3 hor = zen * 2.0 + float3(0.11, 0.05, 0.015) * in.c.z;
+        float3 col = mix(zen, hor, smoothstep(0.4, 1.0, t));
+        // A dark gradient this wide bands in 8 bits; a grain under one level breaks it up.
+        col += (hash21(floor(in.local)) - 0.5) / 255.0;
+        return float4(col * a, a);
     }
     float r = in.a.z;
     float alpha = in.a.w;
@@ -634,7 +640,9 @@ fragment float4 spriteF(SpOut in [[stage_in]], constant U& u [[buffer(1)]], devi
         float w = in.a.z;
         float core = exp(-(dw * dw) / (w * w) * 1.5);
         float halo = exp(-dw / (w * 2.5)) * 0.35;
-        float3 rgb = in.b.yzw * (core + halo) * alpha;
+        // c.z tapers the line toward its start: a rising shell's trail cools behind the head.
+        float taper = mix(1.0, pow(hb, 1.8), in.c.z);
+        float3 rgb = in.b.yzw * (core + halo) * alpha * taper;
         return float4(rgb, max(rgb.r, max(rgb.g, rgb.b)) * 0.4);
     }
     // wire

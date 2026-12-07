@@ -123,8 +123,9 @@ enum Film {
             if !bare { menuImg.draw(in: NSRect(x: 0, y: 0, width: W, height: menuBar), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil) }
             let arrow = NSCursor.arrow
             let a = arrow.image
-            a.draw(in: NSRect(x: CGFloat(cur.x) - arrow.hotSpot.x, y: CGFloat(cur.y) - arrow.hotSpot.y, width: a.size.width, height: a.size.height),
-                   from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            // The scene pictures in the panel show the scene, not a pointer.
+            if !bare { a.draw(in: NSRect(x: CGFloat(cur.x) - arrow.hotSpot.x, y: CGFloat(cur.y) - arrow.hotSpot.y, width: a.size.width, height: a.size.height),
+                   from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil) }
             ctx.flush()
             sink.write(Data(bytesNoCopy: ctx.data!, count: pw * ph * 4, deallocator: .none))
             if let still, let img = ctx.makeImage() {
@@ -181,20 +182,7 @@ enum Film {
             var stills: [Double: String] = [:]
             var k = 2.0
             while k < secs { stills[k] = String(format: "%@_%02d", world.scene.rawValue, Int(k)); k += 2 }
-            if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .sakura {
-                // A gust by hand: down from the sky, skimming the Dock's heaped petals, and away up.
-                hold(1.5, stills: [1.4: "gust_0"])
-                move(to: { V2(220, 380) }, 0.8, arc: 20)
-                option = true
-                hold(0.4)
-                down = true
-                let path: [V2] = [V2(300, 560), V2(430, 680), V2(620, 704), V2(820, 706), V2(1000, 690), V2(1120, 600), V2(1180, 470)]
-                for (j, q) in path.enumerated() { move(to: { q }, 0.2); if j == 3 { render(still: "gust_a") } }
-                down = false
-                hold(3, stills: [0.15: "gust_b", 0.6: "gust_c", 1.2: "gust_d", 2.4: "gust_e"])
-                option = false
-                hold(1)
-            } else if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .lunarNewYear {
+            if ProcessInfo.processInfo.environment["CHUXUE_FILM_PLAY"] != nil && world.scene == .lunarNewYear {
                 // 采青: dangle the green above a lion, then a few strings of firecrackers.
                 hold(2)
                 let lion = world.cast.men.filter { $0.standing }.min { abs($0.x - 640) < abs($1.x - 640) }
@@ -323,7 +311,7 @@ enum Film {
                     hold(1)
                     sink.closeFile(); ffmpeg.waitUntilExit(); exit(0)
                 }
-                // The hand: a sparkler held steady, then shaken loose; a tap, a full charge, a drawn heart.
+                // The hand: a sparkler held steady, then shaken loose; two taps; a full charge.
                 hold(2)
                 move(to: { V2(820, 300) }, 1.2, arc: 30)
                 option = true
@@ -341,18 +329,6 @@ enum Film {
                 hold(2.6, stills: [0.8: "charge_a", 2.4: "charge_b"])
                 down = false
                 hold(6.5, stills: [1.2: "shaku_rise", 2.55: "shaku_a", 3.2: "shaku_b", 4.4: "shaku_c"])
-                // A heart, drawn the way a hand draws one: down the left lobe, round, up the right.
-                let hc = V2(880, 250), hr: Float = 9
-                let heart = (0...70).map { i -> V2 in
-                    let t = Float(i) / 70 * 6.2832
-                    return hc + V2(16 * pow(sin(t), 3), -(13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t))) * hr * 0.6
-                        + V2(sin(Float(i) * 0.7) * 1.5, cos(Float(i) * 0.5) * 1.5)
-                }
-                move(to: { heart[0] }, 0.6, arc: 10)
-                down = true
-                for (j, q) in heart.enumerated() { move(to: { q }, 0.022); if j == 40 { render(still: "draw_a") } }
-                down = false
-                hold(5, stills: [0.6: "draw_b", 1.5: "shape_a", 2.1: "shape_b", 3.4: "shape_c"])
                 option = false
                 hold(2)
             } else {

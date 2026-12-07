@@ -193,10 +193,7 @@ final class Autumn {
     func emit(sky: inout [SpriteGPU], front: inout [SpriteGPU], glass: inout [SpriteGPU], fade: Float) {
         guard active else { return }
         if halloween {
-            for s in world.desk.screens {
-                sky.append(SpriteGPU(a: V4(Float(s.minX), Float(s.minY), 0, 0.46 * smoothf(dusk) * fade), b: V4(SK.veil.rawValue, 0.07, 0.03, 0.12),
-                                     c: V4(Float(s.width), Float(s.height), 0, 0)))
-            }
+            world.skyVeil(&sky, alpha: 0.72 * smoothf(dusk) * fade, zenith: V3(0.05, 0.02, 0.09), warmth: 0.8)
             if let m = moon {
                 sky.append(SpriteGPU(a: V4(m.p.x, m.p.y, m.r, fade * smoothf(dusk * 2)), b: V4(SK.moon.rawValue, 0, 0, 1), c: .zero))
                 sky.append(sprite(.glow, m.p, r: m.r * 3.2, a: 0.16 * fade * smoothf(dusk * 2), w: 1, c: V4(1, 0.7, 0.4, 1)))

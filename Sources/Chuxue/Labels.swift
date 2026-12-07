@@ -2,7 +2,7 @@ import AppKit
 import CoreText
 import Metal
 
-/// Text drawn into the scene: a lion's scroll, a cheer, a wish on a tanzaku. Strings are set
+/// Text drawn into the scene: a lion's scroll, a wish on a tanzaku, the countdown's year. Strings are set
 /// with CoreText once, packed into one texture, and drawn as tinted quads.
 struct LabelSpec: Hashable {
     var text: String
@@ -13,17 +13,6 @@ struct LabelSpec: Hashable {
 
     static func calligraphy(_ text: String, size: CGFloat, vertical: Bool = false) -> LabelSpec {
         LabelSpec(text: text, fonts: ["STKaitiTC-Bold", "STKaitiSC-Bold", "STKaiti", "STSongti-TC-Bold", "STSongti-SC-Bold"], size: size, vertical: vertical)
-    }
-    static func serif(_ text: String, size: CGFloat) -> LabelSpec {
-        LabelSpec(text: text, fonts: ["Baskerville-Italic", "Georgia-Italic", "Times-Italic"], size: size)
-    }
-    static func rounded(_ text: String, size: CGFloat) -> LabelSpec {
-        let cjk: [String] = switch Lang.current {
-        case .hans: ["STYuanti-SC-Bold"]
-        case .hant: ["STYuanti-TC-Bold"]
-        case .en: []
-        }
-        return LabelSpec(text: text, fonts: cjk + ["HiraMaruProN-W6", "HiraMaruProN-W4"], size: size)
     }
 }
 
@@ -62,20 +51,6 @@ final class LabelAtlas {
             if (CTFontCopyPostScriptName(f) as String) == name { return f }
         }
         return CTFontCreateUIFontForLanguage(.system, spec.size, nil) ?? CTFontCreateWithName("Helvetica" as CFString, spec.size, nil)
-    }
-
-    private static var measured: [LabelSpec: Float] = [:]
-
-    /// Width over height of a horizontal label as the atlas will draw it, for laying things out beside it.
-    static func aspect(_ spec: LabelSpec) -> Float {
-        if let a = measured[spec] { return a }
-        let font = LabelAtlas.font(spec)
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: spec.text, attributes: [.font: font]))
-        var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
-        let w = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading)) + spec.size * 0.1
-        let a = Float(w / (ascent + descent + spec.size * 0.1))
-        measured[spec] = a
-        return a
     }
 
     func entry(_ spec: LabelSpec) -> (uv: V4, aspect: Float)? {

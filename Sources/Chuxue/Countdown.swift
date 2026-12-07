@@ -290,15 +290,5 @@ final class Countdown {
             let core = sprite(.glow, d.p, r: 1.9 * r, a: 0.95 * d.on * tw * fade, w: 1, c: V4(1, 1, 1, 1))
             if inFront { front.append(halo); front.append(core) } else { sky.append(halo); sky.append(core) }
         }
-        // 新年快乐 under the year
-        let k = smoothstepf(0.6, 1.6, z) * (1 - smoothstepf(9, 11, z))
-        if k > 0.01 {
-            let zh = Lang.current != .en
-            let text = L("新年快乐", "新年快樂", "Happy New Year")
-            let spec: LabelSpec = zh ? .calligraphy(text, size: 72) : .serif(text, size: 72)
-            var d = LabelDraw(spec: spec, center: b.c + V2(0, b.h * 0.95), height: b.h * 0.3, tint: V4(1, 0.9, 0.74, 0.92 * k * fade))
-            d.sky = !inFront
-            labels.append(d)
-        }
     }
 }

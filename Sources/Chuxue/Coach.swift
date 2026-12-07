@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// The desktop's own hints. The first few times a scene settles in, a quiet pill above the Dock
-/// walks through the scene's ⌥ gestures one at a time, each step waiting until the hand has tried it.
+/// says what holding ⌥ does; once ⌥ is held it says what a click does, and the first click ends it.
 final class Coach {
     enum Stage: Equatable { case none, step(Int), flash }
 
@@ -58,7 +58,7 @@ final class Coach {
                 // A click while the first step shows means the hand is already past it.
                 if world.clicks > countAt, let c = steps.firstIndex(of: .click) { next(c + 1, now: now) }
                 else if heldFor > 0.9 { next(i + 1, now: now) }
-            } else if count(g) > countAt {
+            } else if world.clicks > countAt {
                 next(i + 1, now: now)
             }
             if stage == .step(i) && now - stageAt > (g == .hold ? 12 : 14) { hide() }
@@ -82,9 +82,9 @@ final class Coach {
 
     // MARK: Steps
 
-    /// The scene's ⌥ gestures in the order a hand meets them.
+    /// Hold ⌥ (when the scene puts something in your hand), then click.
     static func steps(_ g: SceneGuide) -> [SceneGuide.Gesture] {
-        (g.hold != nil ? [.hold] : []) + [.click] + g.more.map(\.gesture).filter { $0 == .press || $0 == .stroke }
+        (g.hold != nil ? [.hold] : []) + [.click]
     }
 
     private func next(_ i: Int, now: Double) {
@@ -98,19 +98,10 @@ final class Coach {
         stage = .step(i)
         stageAt = now
         heldFor = 0
-        countAt = steps[i] == .hold ? world.clicks : count(steps[i])
-        withAnimation(.easeInOut(duration: 0.3)) { model.show(scene, gesture: steps[i], index: i, total: steps.count) }
+        countAt = world.clicks
+        withAnimation(.easeInOut(duration: 0.3)) { model.show(scene, gesture: steps[i]) }
         log?("\(scene.rawValue) \(i + 1)/\(steps.count): \(model.lead) ⌥ \(model.trail) · \(model.text)")
         if first { present() }
-    }
-
-    private func count(_ g: SceneGuide.Gesture) -> Int {
-        switch g {
-        case .click: world.clicks
-        case .press: world.fireworks.byHand.charged
-        case .stroke: world.scene == .sakura ? world.sakura.gustsByHand : world.fireworks.byHand.drawn
-        default: 0
-        }
     }
 
     private func finish(_ id: SceneID) {
@@ -154,28 +145,21 @@ final class CoachModel: ObservableObject {
     @Published var keyed = false
     @Published var trail = ""
     @Published var text = ""
-    @Published var index = 0
-    @Published var total = 0
     @Published var version = 0
 
-    func show(_ id: SceneID, gesture: SceneGuide.Gesture, index: Int, total: Int) {
+    func show(_ id: SceneID, gesture: SceneGuide.Gesture) {
         let g = id.guide
         keyed = true
         lead = L("按住", "按住", "Hold")
         switch gesture {
         case .hold: trail = ""; text = g.hold ?? ""
-        case .press: trail = L("长按", "長按", "and press"); text = g.more.first { $0.gesture == .press }?.text ?? ""
-        case .stroke: trail = L("拖动", "拖動", "and drag"); text = g.more.first { $0.gesture == .stroke }?.text ?? ""
         default: trail = L("点一下", "點一下", "and click"); text = g.click
         }
-        self.index = index
-        self.total = total
         version += 1
     }
 
     func flash(_ line: String) {
         keyed = false
-        total = 0
         lead = ""
         trail = ""
         text = line
@@ -199,15 +183,6 @@ struct CoachView: View {
                     Capsule().fill(.white.opacity(0.22)).frame(width: 1, height: 13).padding(.horizontal, 3)
                 }
                 Text(model.text).foregroundStyle(.white)
-                if model.total > 2 {
-                    // Where this hint sits in the scene's run of gestures.
-                    HStack(spacing: 4) {
-                        ForEach(0..<model.total, id: \.self) { j in
-                            Circle().fill(.white.opacity(j == model.index ? 0.9 : j < model.index ? 0.45 : 0.18)).frame(width: 4, height: 4)
-                        }
-                    }
-                    .padding(.leading, 6)
-                }
             }
             .font(.system(size: 13, weight: .medium))
             .lineLimit(1)
@@ -216,10 +191,12 @@ struct CoachView: View {
             .background {
                 ZStack {
                     if solid { Color(white: 0.12, opacity: 0.82) } else { HUDBlur(); Color.black.opacity(0.28) }
+                    // The rim sits inside the clip: as an overlay it left a hairline at the flat ends.
+                    Capsule().strokeBorder(.white.opacity(0.13), lineWidth: 0.5)
                 }
                 .clipShape(Capsule())
             }
-            .overlay(Capsule().strokeBorder(.white.opacity(0.13), lineWidth: 0.5))
+            .compositingGroup()
             .shadow(color: .black.opacity(0.3), radius: 12, y: 5)
             .id(model.version)
             .transition(.opacity)

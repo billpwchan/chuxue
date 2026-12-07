@@ -148,6 +148,8 @@ final class NewYear {
     func emit(sky back: inout [SpriteGPU], front: inout [SpriteGPU], glass: inout [SpriteGPU], pointer: V2, fade: Float) {
         guard active else { return }
         let t = Float(world.time)
+        // A festival of lanterns is a night: a warm dark behind them, deeper on 元宵 when the sky lanterns go up.
+        world.skyVeil(&back, alpha: (lanternNight ? 0.84 : 0.66) * fade, zenith: V3(0.03, 0.014, 0.02), warmth: 1)
         for h in hangs {
             let flicker = 0.92 + 0.08 * noise1(t * 3 + h.seed * 30)
             back.append(SpriteGPU(a: V4(h.x, h.top, h.r, fade), b: V4(SK.lantern.rawValue, h.ang, h.seed, h.len),

@@ -285,10 +285,7 @@ final class Qixi {
     func emit(sky: inout [SpriteGPU], front: inout [SpriteGPU], figures: inout [FigureGPU], labels: inout [LabelDraw], fade: Float) {
         guard active, let b = band else { return }
         let n = smoothf(night)
-        for s in world.desk.screens {
-            sky.append(SpriteGPU(a: V4(Float(s.minX), Float(s.minY), 0, 0.5 * n * fade), b: V4(SK.veil.rawValue, 0.02, 0.03, 0.09),
-                                 c: V4(Float(s.width), Float(s.height), 0, 0)))
-        }
+        world.skyVeil(&sky, alpha: 0.88 * n * fade, zenith: V3(0.01, 0.016, 0.05))
         if let s = world.desk.screens.first {
             let y0 = Float(s.minY) + Float(s.height) * 0.36, y1 = Float(s.minY) + Float(s.height) * 0.7
             sky.append(SpriteGPU(a: V4(b.c.x, b.c.y, 1, n * fade), b: V4(SK.milkyway.rawValue, b.ang, 0, 0), c: V4(b.w, b.h, y0, y1)))
@@ -300,16 +297,6 @@ final class Qixi {
             let tw = 0.8 + 0.2 * sin(clock * 1.7 + ph)
             sky.append(sprite(.glow, p, r: 14, a: 0.55 * tw * n * fade * (0.5 + 0.5 * apart), w: 1, c: c))
             sky.append(sprite(.star, p, r: 5.5 * tw, a: 0.9 * n * fade * (0.5 + 0.5 * apart), rot: 0.2, c: V4(c.x, c.y, c.z, 1)))
-        }
-        let names = smoothf(clampf((night - 0.7) / 0.3, 0, 1)) * (meet < 0 ? 1 : max(0, 1 - meet * 2))
-        if names > 0.01, let v = vega, let a = altair {
-            let zh = Lang.current != .en
-            for (p, t) in [(v, L("织女", "織女", "the Weaver")), (a, L("牛郎", "牛郎", "the Cowherd"))] {
-                let spec: LabelSpec = zh ? .calligraphy(t, size: 40) : .serif(t, size: 40)
-                var d = LabelDraw(spec: spec, center: p + V2(0, 21), height: zh ? 13 : 12, tint: V4(0.86, 0.89, 1, 0.6 * names * fade))
-                d.sky = true
-                labels.append(d)
-            }
         }
         if meet >= 0 {
             let k = min(meet, 1)

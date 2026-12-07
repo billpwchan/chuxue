@@ -252,8 +252,6 @@ final class World {
     var gGlass: [SpriteGPU] = []
     var gSky: [SpriteGPU] = []
     var gLabels: [LabelDraw] = []
-    /// Little words that float up and fade: (text, where, when).
-    var gLabelsPending: [(String, V2, Float)] = []
     var gStars: [StarGPU] = []
 
     lazy var fireworks = Fireworks(world: self)
@@ -344,7 +342,6 @@ final class World {
         midAutumn.update(dt, pointer: cursor, held: playMode && scene == .midAutumn)
         sakura.active = scene == .sakura && settings.snowing
         sakura.update(dt, pointer: cursor, held: playMode && scene == .sakura)
-        sakura.handTick(dt, pointer: cursor, play: playMode && scene == .sakura, down: pointerDown)
         rain.active = scene == .rain && settings.snowing
         rain.update(dt, pointer: cursor, held: playMode && scene == .rain)
         autumn.active = scene == .autumn && settings.snowing
@@ -373,10 +370,20 @@ final class World {
     /// ⌥-clicks so far, for the desktop hints to notice.
     private(set) var clicks = 0
 
+    /// The scene's sky laid over the desktop, behind every window and the Dock. `warmth` tints the
+    /// band low down, where a festival's lanterns would be.
+    func skyVeil(_ out: inout [SpriteGPU], alpha: Float, zenith: V3, warmth: Float = 0) {
+        guard alpha > 0.002 else { return }
+        for s in desk.screens {
+            out.append(SpriteGPU(a: V4(Float(s.minX), Float(s.minY), 0, alpha), b: V4(SK.veil.rawValue, zenith.x, zenith.y, zenith.z),
+                                 c: V4(Float(s.width), Float(s.height), warmth, 0)))
+        }
+    }
+
     func userClick(at p: V2) {
         clicks += 1
         if scene == .fireworks {
-            // Fireworks.handTick reads the whole press: a tap, a long press or a drawing.
+            // Fireworks.handTick reads the whole press: a tap is a small shell, a long press a bigger one.
         } else if scene == .countdown && countdown.running {
             fireworks.launch([.kiku, .botan, .henka, .ring, .kamuro].randomElement()!, to: p, size: rng.r(0.7, 1.0))
         } else if scene == .lunarNewYear {
@@ -411,7 +418,6 @@ final class World {
         autumn.reset()
         qixi.reset()
         countdown.reset()
-        gLabelsPending.removeAll()
         cast.reset()
     }
 
@@ -742,19 +748,17 @@ final class World {
             return f
         }
         if scene.fall != .snow {
-            // Petals, leaves and osmanthus tumble (spin drives the flip), drift wider, fall slower.
-            let kind: UInt8 = scene.fall == .petals ? 4 : (scene.fall == .leaves ? 5 : 6)
+            // Petals and leaves tumble (spin drives the flip), drift wider, fall slower.
+            let kind: UInt8 = scene.fall == .petals ? 4 : 5
             f.kind = kind
             f.spin = rng.r(1.2, 3.2) * rng.sign()
             switch (scene.fall, layer) {
             case (.petals, 0): f.size = rng.r(2.2, 3.4); f.fall = rng.r(16, 26); f.alpha = rng.r(0.45, 0.7); f.sway = rng.r(6, 14)
-            case (.petals, 1): f.size = rng.r(4.6, 7.6); f.fall = rng.r(26, 44); f.alpha = rng.r(0.9, 1); f.sway = rng.r(14, 30)
+            case (.petals, 1): f.size = rng.r(6, 9.5); f.fall = rng.r(26, 44); f.alpha = rng.r(0.9, 1); f.sway = rng.r(14, 30)
             case (.petals, _): f.size = rng.r(13, 20); f.fall = rng.r(60, 90); f.alpha = rng.r(0.45, 0.65); f.sway = rng.r(20, 40)
             case (.leaves, 0): f.size = rng.r(5, 7.5); f.fall = rng.r(20, 32); f.alpha = rng.r(0.5, 0.75); f.sway = rng.r(6, 14)
-            case (.leaves, 1): f.size = rng.r(11, 16); f.fall = rng.r(34, 58); f.alpha = 1; f.sway = rng.r(16, 34)
-            case (.leaves, _): f.size = rng.r(26, 36); f.fall = rng.r(70, 110); f.alpha = rng.r(0.5, 0.7); f.sway = rng.r(24, 44)
-            case (_, 0): f.size = rng.r(1.6, 2.4); f.fall = rng.r(12, 20); f.alpha = rng.r(0.45, 0.7); f.sway = rng.r(4, 9)
-            default: f.size = rng.r(2.8, 4.2); f.fall = rng.r(18, 32); f.alpha = rng.r(0.85, 1); f.sway = rng.r(8, 18)
+            case (.leaves, 1): f.size = rng.r(13, 19); f.fall = rng.r(34, 58); f.alpha = 1; f.sway = rng.r(16, 34)
+            default: f.size = rng.r(26, 36); f.fall = rng.r(70, 110); f.alpha = rng.r(0.5, 0.7); f.sway = rng.r(24, 44)
             }
             f.swayF = rng.r(0.3, 0.7)
             f.v = V2(wind * 0.6, f.fall)
@@ -818,8 +822,7 @@ final class World {
                     f.v += (cv * 0.85 + away) * gain
                 }
             }
-            if f.layer > 0 { sakura.steer(&f, dt) }
-            f.v = V2(clampf(f.v.x, -900, 900), clampf(f.v.y, -600, 700))
+            f.v = V2(clampf(f.v.x, -700, 700), clampf(f.v.y, -500, 700))
             let y0 = f.p.y
             f.p += f.v * dt
             f.rot += f.spin * dt
@@ -906,14 +909,6 @@ final class World {
         countdown.emit(sky: &gSky, front: &gFront, labels: &gLabels, fade: fade)
         if settings.lights && scene.hasLights, let d = dockSurf { emitLights(d) }
         cast.emit(back: &gBack, figures: &gFigures, front: &gFront, glass: &gGlass)
-        let now = time.f
-        gLabelsPending.removeAll { now - $0.2 > 1.4 }
-        for (text, p, t0) in gLabelsPending {
-            let k = (now - t0) / 1.4
-            let a = max(0, min(k * 6, 1)) * (1 - smoothf((k - 0.5) / 0.5))
-            gLabels.append(LabelDraw(spec: .rounded(text, size: 48), center: p + V2(0, -k * 14), height: 22,
-                                     tint: V4(1, 0.96, 0.88, a * 0.95 * fade)))
-        }
 
         for c in clumps {
             gFront.append(sprite(.ball, c.p, r: c.r, a: fade, rot: c.rot, seed: c.seed, w: 0.35))

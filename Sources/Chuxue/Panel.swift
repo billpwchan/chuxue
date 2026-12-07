@@ -32,8 +32,10 @@ struct PanelView: View {
             }
             .disabled(!s.snowing)
             .opacity(s.snowing ? 1 : 0.45)
-            Rule()
-            MusicRow(s: s, next: actions.nextTrack)
+            if scene.hasCarols {
+                Rule()
+                MusicRow(s: s, next: actions.nextTrack)
+            }
             footer
         }
         .padding(.horizontal, 16)
@@ -319,8 +321,6 @@ private struct TipRow: View {
         switch tip.gesture {
         case .hold: KeyMark(word: L("按住", "按住", "hold"))
         case .click: KeyMark(word: L("点一下", "點一下", "click"))
-        case .press: KeyMark(word: L("长按", "長按", "press"))
-        case .stroke: KeyMark(word: L("拖动", "拖動", "drag"))
         case .drag: SymbolMark(symbol: "hand.draw", word: L("拖动", "拖動", "drag"))
         case .rest: SymbolMark(symbol: "cursorarrow", word: L("停留", "停留", "linger"))
         case .calendar: SymbolMark(symbol: "calendar", word: L("日期", "日期", "date"))
@@ -491,7 +491,7 @@ enum PanelShot {
         for id in [SceneID.fireworks, .qixi, .snow] {
             let steps = Coach.steps(id.guide)
             for (i, g) in steps.enumerated() {
-                model.show(id, gesture: g, index: i, total: steps.count)
+                model.show(id, gesture: g)
                 shoot(AnyView(CoachView(model: model, solid: true)), background: .clear, to: "\(dir)/coach_\(id.rawValue)_\(i + 1).png", size: CoachPanel.size)
             }
         }

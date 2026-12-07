@@ -27,9 +27,6 @@ final class Fireworks {
         var from: V2; var to: V2; var t0: Double; var dur: Double; var shell: Shell; var size: Float; var col: Int; var col2: Int
         /// A 尺玉: a slow climb with a whistle tail, then the whole sky.
         var shaku = false
-        /// A 型物: stars thrown out to these offsets from the burst.
-        var shape: [V2]? = nil
-        var call: String? = nil
         var sparkDebt: Float = 0
     }
     struct Event { var at: Double; var run: () -> Void }
@@ -61,8 +58,8 @@ final class Fireworks {
 
     func reset() {
         stars.removeAll(); rising.removeAll(); events.removeAll(); lights.removeAll(); smoke.removeAll(); program.removeAll()
-        clock = 0; nextShow = 1.0; hand = nil; trails.removeAll(); hushUntil = 0
-        lastShaku = 0; lastKata = 0; forced = ProcessInfo.processInfo.environment["CHUXUE_FW_ACT"]
+        clock = 0; nextShow = 1.0; hand = nil; hushUntil = 0
+        forced = ProcessInfo.processInfo.environment["CHUXUE_FW_ACT"]
     }
 
     // MARK: Update
@@ -76,8 +73,7 @@ final class Fireworks {
         while i < rising.count {
             let r = rising[i]
             if clock - r.t0 >= r.dur {
-                if let shape = r.shape { shapeBurst(at: r.to, offsets: shape, col: r.col, col2: r.col2, call: r.call) }
-                else if r.shaku { shakuBurst(at: r.to, col: r.col, col2: r.col2) }
+                if r.shaku { shakuBurst(at: r.to, col: r.col, col2: r.col2) }
                 else { burst(r.shell, at: r.to, size: r.size, col: r.col, col2: r.col2) }
                 rising.swapAt(i, rising.count - 1); rising.removeLast()
             } else {
@@ -94,7 +90,6 @@ final class Fireworks {
                 i += 1
             }
         }
-        trails.removeAll { clock - $0.t0 > 1.6 }
         events.sort { $0.at < $1.at }
         while let e = events.first, e.at <= clock { events.removeFirst(); e.run() }
 
@@ -108,77 +103,67 @@ final class Fireworks {
         smoke.removeAll { Float(clock - $0.t0) > $0.life }
     }
 
-    /// A festival programme: single shells to open, a starmine now and then, a big one to make
-    /// the crowd shout, and quiet in between.
+    /// A festival programme in acts: single shells to open, each given the sky to itself; pairs as
+    /// it builds; a starmine; one big shell; a breath; the 尺玉. Then the sky rests while the smoke
+    /// drifts off, and the next act begins.
     private func runShow() {
         guard clock >= hushUntil else { return }
-        // While someone is playing, the show steps back to a few shells and saves its set pieces.
-        let playing = clock - handAt < 6
-        // The first 尺玉 comes about 40 s in, the first 型物 about 20 s in, then every minute or two.
-        if lastShaku == 0 { lastShaku = clock - 45; lastKata = clock - 60 }
         if let f = forced, clock > 2 {
             forced = nil
-            program.removeAll(); nextShow = clock
-            if f == "shaku" { lastShaku = -1e9 } else if f == "kata" { lastKata = -1e9 }
+            program = f == "shaku" ? finale() : []
+            nextShow = clock
         }
-        if program.isEmpty && clock >= nextShow && !playing {
-            if clock - lastShaku > shakuGap {
-                lastShaku = clock; shakuGap = Double(rng.r(75, 110))
-                // The crowd goes quiet, then one shell takes the sky.
-                program.append((2.6, {}))
-                program.append((1, { [unowned self] in
-                    guard let s = self.sky else { return }
-                    let p = V2(Float(s.midX) + rng.r(-0.12, 0.12) * Float(s.width), Float(s.minY) + Float(s.height) * rng.r(0.3, 0.36))
-                    self.shakudama(at: p, byHand: false)
-                }))
-                return
-            }
-            if clock - lastKata > kataGap {
-                lastKata = clock; kataGap = Double(rng.r(70, 120))
-                // Shapes need clean air: let the last shells burn out first.
-                program.append((2.8, {}))
-                for (k, kind) in Kata.allCases.shuffled().prefix(3).enumerated() {
-                    program.append((k == 2 ? 5 : 2.4, { [unowned self] in self.launchKata(kind) }))
-                }
-                return
-            }
-        }
-        if !program.isEmpty {
-            if clock >= nextShow {
-                let step = program.removeFirst()
-                step.act()
-                nextShow = clock + step.wait
-            }
+        // While someone is playing, the act waits and the sky keeps only a few shells of its own.
+        if clock - handAt < 6 {
+            guard clock >= nextShow else { return }
+            launchRandom(size: rng.r(0.55, 0.8), quick: false)
+            nextShow = clock + rng.r(3.5, 6).d
             return
         }
+        if program.isEmpty { program = act() }
         guard clock >= nextShow else { return }
-        if playing {
-            program.append((rng.r(3.5, 6).d, { [unowned self] in self.launchRandom(size: rng.r(0.55, 0.8), quick: false) }))
-            return
+        let step = program.removeFirst()
+        step.act()
+        nextShow = clock + step.wait
+    }
+
+    private func act() -> [(wait: Double, act: () -> Void)] {
+        var p: [(wait: Double, act: () -> Void)] = []
+        for _ in 0..<Int(rng.r(3, 4.99)) {
+            p.append((rng.r(2.6, 3.6).d, { [unowned self] in self.launchRandom(size: rng.r(0.75, 1.05), quick: false) }))
         }
-        let roll = rng.f()
-        if roll < 0.16 {
-            for k in 0..<Int(rng.r(7, 13)) {
-                program.append((rng.r(0.12, 0.38).d, { [unowned self] in self.launchRandom(size: rng.r(0.45, 0.75), quick: true) }))
-                if k % 4 == 3 { program.append((0.2, { [unowned self] in self.fan() })) }
-            }
-            program.append((rng.r(4, 7).d, {}))
-        } else if roll < 0.26 {
-            program.append((rng.r(5.5, 8).d, { [unowned self] in self.launchRandom(size: rng.r(1.25, 1.5), quick: false, shell: [.kiku, .kamuro, .henka].randomElement()!) }))
-        } else if roll < 0.32, world.desk.windows.contains(where: { $0.rect.width > 300 }) {
-            program.append((rng.r(4, 6).d, { [unowned self] in self.niagara() }))
-        } else {
-            program.append((rng.r(1.6, 4.2).d, { [unowned self] in self.launchRandom(size: rng.r(0.65, 1.05), quick: false) }))
+        for _ in 0..<Int(rng.r(4, 6.99)) {
+            p.append((0.35, { [unowned self] in self.launchRandom(size: rng.r(0.6, 0.85), quick: false) }))
+            p.append((rng.r(2.2, 3).d, { [unowned self] in self.launchRandom(size: rng.r(0.6, 0.85), quick: false) }))
         }
+        if rng.chance(0.4), world.desk.windows.contains(where: { $0.rect.width > 300 }) {
+            p.append((5, { [unowned self] in self.niagara() }))
+        }
+        for k in 0..<Int(rng.r(9, 14.99)) {
+            p.append((rng.r(0.12, 0.32).d, { [unowned self] in self.launchRandom(size: rng.r(0.45, 0.75), quick: true) }))
+            if k % 4 == 3 { p.append((0.2, { [unowned self] in self.fan() })) }
+        }
+        p.append((3.2, {}))
+        p.append((5.5, { [unowned self] in
+            self.launchRandom(size: rng.r(1.3, 1.5), quick: false, shell: [.kamuro, .henka, .yanagi].randomElement()!)
+        }))
+        p += finale()
+        p.append((rng.r(18, 28).d, {}))
+        return p
+    }
+
+    /// The crowd goes quiet, then one shell takes the sky.
+    private func finale() -> [(wait: Double, act: () -> Void)] {
+        [(2.2, {}), (1, { [unowned self] in
+            guard let s = self.sky else { return }
+            let p = V2(Float(s.midX) + rng.r(-0.12, 0.12) * Float(s.width), Float(s.minY) + Float(s.height) * rng.r(0.3, 0.36))
+            self.shakudama(at: p, byHand: false)
+        })]
     }
 
     private var hushUntil: Double = 0
-    /// The last moment the hand pressed, drew or held a sparkler.
+    /// The last moment the hand pressed or held a sparkler.
     private var handAt: Double = -100
-    private var lastShaku: Double = 0
-    private var lastKata: Double = 0
-    private var shakuGap: Double = 90
-    private var kataGap: Double = 80
     private var forced: String? = ProcessInfo.processInfo.environment["CHUXUE_FW_ACT"]
 
     // MARK: Launching
@@ -210,7 +195,8 @@ final class Fireworks {
     func shakudama(at p: V2, byHand: Bool) {
         guard let s = sky else { return }
         hushUntil = clock + 7
-        program.removeAll()
+        // The hand's 尺玉 ends the act under way; the next one starts after the hush.
+        if byHand { program.removeAll() }
         let from = V2(p.x + rng.r(-12, 12), Float(s.maxY) + 30)
         let c = Int.random(in: 0..<Fireworks.palette.count)
         rising.append(Rising(from: from, to: p, t0: clock, dur: 2.5, shell: .kiku, size: 2, col: c, col2: (c + 4) % Fireworks.palette.count, shaku: true))
@@ -233,83 +219,16 @@ final class Fireworks {
         }
         world.sound?.boom(at: p, size: 2.4, crackle: true)
         lastBurst = (p, clock)
-        world.cast.cheer(call: L("哇！", "嘩！", "Whoa!"))
-    }
-
-    /// 型物: shapes the makers pack into a shell, opening at whatever angle the shell turned to.
-    enum Kata: CaseIterable { case heart, smile, saturn, star }
-
-    func launchKata(_ kind: Kata) {
-        guard let s = sky else { return }
-        let R = Float(min(s.width, s.height)) * rng.r(0.13, 0.16)
-        var pts: [V2] = []
-        var call = ""
-        switch kind {
-        case .heart:
-            for i in 0..<64 {
-                let t = Float(i) / 64 * 6.2832
-                pts.append(V2(16 * pow(sin(t), 3), -(13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t))) * (R / 16))
-            }
-            call = L("爱心！", "愛心！", "A heart!")
-        case .smile:
-            for i in 0..<48 { let a = Float(i) / 48 * 6.2832; pts.append(V2(cos(a), sin(a)) * R) }
-            for e in [V2(-0.36, -0.28), V2(0.36, -0.28)] { for j in 0..<6 { let a = Float(j) / 6 * 6.2832; pts.append((e + V2(cos(a), sin(a)) * 0.07) * R) } }
-            for j in 0..<14 { let a = 0.5 + Float(j) / 13 * 2.14; pts.append(V2(cos(a), sin(a)) * R * 0.55) }
-            call = L("笑脸！", "笑臉！", "A smiley!")
-        case .saturn:
-            for d in sphereDirs(60) { pts.append(V2(d.x, d.y) * R * 0.55) }
-            for j in 0..<56 { let a = Float(j) / 56 * 6.2832; pts.append(V2(cos(a), sin(a) * 0.28) * R * 1.15) }
-            call = L("土星！", "土星！", "Saturn!")
-        case .star:
-            let corners = (0..<10).map { j -> V2 in let a = -1.5708 + Float(j) * 0.6283; return V2(cos(a), sin(a)) * R * (j % 2 == 0 ? 1 : 0.42) }
-            for j in 0..<10 { let a = corners[j], b = corners[(j + 1) % 10]; for q in 0..<7 { pts.append(mix(a, b, t: Float(q) / 7)) } }
-            call = L("星星！", "星星！", "A star!")
-        }
-        let turn = rng.r(-0.45, 0.45)
-        pts = pts.map { V2($0.x * cos(turn) - $0.y * sin(turn), $0.x * sin(turn) + $0.y * cos(turn)) }
-        let to = V2(Float(s.minX) + Float(s.width) * rng.r(0.22, 0.78), Float(s.minY) + Float(s.height) * rng.r(0.22, 0.34))
-        launchShape(pts, to: to, call: call)
-    }
-
-    private func launchShape(_ offsets: [V2], to: V2, call: String?, dur: Double = 1.5) {
-        guard let s = sky else { return }
-        let c = Int.random(in: 0..<Fireworks.palette.count)
-        rising.append(Rising(from: V2(to.x + rng.r(-20, 20), Float(s.maxY) + 30), to: to, t0: clock, dur: dur, shell: .botan, size: 1,
-                             col: c, col2: (c + 2) % Fireworks.palette.count, shape: offsets, call: call))
-        world.sound?.launch(x: to.x, size: 1)
-    }
-
-    private func shapeBurst(at p: V2, offsets: [V2], col: Int, col2: Int, call: String?) {
-        let c1 = Fireworks.palette[col], c2 = Fireworks.palette[col2]
-        // Drag k carries each star to p + offset and lets it hang there before it droops.
-        let k: Float = 4.4
-        var extent: Float = 40
-        for o in offsets {
-            extent = max(extent, simd_length(o))
-            let j = V2(rng.r(-1.2, 1.2), rng.r(-1.2, 1.2))
-            addStar(p: p, v: (o + j) * k, life: rng.r(2.2, 2.7), k: k, g: 12, col: c1, col2: c2, change: 0.6, b: 1.3, tail: 0.16, glitter: 0.2)
-        }
-        sphere(p, n: 12, speed: 60, k: 3, g: 20, life: (0.18, 0.32), col: V3(1, 0.86, 0.6), tail: 0.05, bright: 0.5)
-        lights.append(Light(p: p, col: c1 * 0.6 + V3(0.4, 0.4, 0.4), t0: clock, peak: 1.0, radius: extent * 2))
-        for _ in 0..<5 {
-            smoke.append(Smoke(p: p + V2(rng.r(-1, 1), rng.r(-1, 1)) * extent * 0.5, v: V2(rng.r(-4, 4), rng.r(-6, 2)), r: extent * rng.r(0.3, 0.5),
-                               t0: clock, life: rng.r(9, 14), a: rng.r(0.05, 0.08)))
-        }
-        world.sound?.boom(at: p, size: 1, crackle: false)
-        lastBurst = (p, clock)
-        if let call { world.cast.cheer(call: call) }
+        world.cast.cheer()
     }
 
     // MARK: The hand
 
-    /// A press in play mode: held still it charges a shell, dragged it draws one.
-    struct Hand { var start: V2; var t0: Double; var path: [V2]; var drawing = false; var head: V2 }
+    /// A press in play mode charges a shell at the pointer; the longer the hold, the bigger the shell.
+    struct Hand { var at: V2; var t0: Double }
     private(set) var hand: Hand?
     private var wasDown = false
-    private var trails: [(path: [V2], t0: Double)] = []
     private var handDebt: Float = 0
-    /// What the hand has done, for the desktop hints.
-    private(set) var byHand = (shells: 0, charged: 0, big: 0, drawn: 0)
     static let fullCharge: Float = 2.2
 
     func charge(_ h: Hand) -> Float { smoothstepf(0.18, Fireworks.fullCharge, Float(clock - h.t0)) }
@@ -317,84 +236,38 @@ final class Fireworks {
     func handTick(_ dt: Float, pointer: V2, play: Bool, down: Bool) {
         defer { wasDown = down }
         if down && !wasDown && play {
-            hand = Hand(start: pointer, t0: clock, path: [pointer], head: pointer)
+            hand = Hand(at: pointer, t0: clock)
             handAt = clock
-            // A set piece already under way gives the sky back.
-            if !program.isEmpty && clock >= hushUntil { program.removeAll(); nextShow = clock + 2.5 }
             return
         }
         guard var h = hand else { return }
         if down && play {
             handAt = clock
-            h.head = pointer
-            if !h.drawing && simd_distance(pointer, h.start) > 16 { h.drawing = true }
-            if h.drawing, let last = h.path.last, simd_distance(last, pointer) >= 4, h.path.count < 600 { h.path.append(pointer) }
-            if h.drawing {
-                // Writing with a sparkler: the nib throws sparks.
-                handDebt += 40 * dt
-                while handDebt >= 1 {
-                    handDebt -= 1
-                    let a = rng.r(0, 6.283)
-                    addStar(p: pointer, v: V2(cos(a), sin(a)) * rng.r(30, 90), life: rng.r(0.2, 0.4), k: 5, g: 90,
-                            col: V3(1, 0.8, 0.5), b: 0.9, tail: 0.06, cool: true, hand: true)
-                }
-            } else {
-                // Charging: sparks stream in from a widening ring and gather at the point.
-                let c = charge(h)
-                handDebt += (16 + 54 * c) * dt
-                while handDebt >= 1 {
-                    handDebt -= 1
-                    let a = rng.r(0, 6.283)
-                    let from = h.start + V2(cos(a), sin(a)) * rng.r(24, 34 + 62 * c)
-                    let life = rng.r(0.3, 0.45), k: Float = 0.8
-                    let v = (h.start - from) * (k / (1 - exp(-k * life)))
-                    addStar(p: from, v: v, life: life, k: k, g: 0, col: V3(1, 0.7, 0.36), b: 0.7 + 0.25 * c, tail: 0.12, cool: true, hand: true)
-                }
-                if Int((clock - h.t0) * 4) != Int((clock - h.t0 - Double(dt)) * 4) { world.sound?.crackle(x: h.start.x, n: 1 + Int(c * 3)) }
+            h.at = pointer
+            // Sparks stream in from a widening ring and gather at the point.
+            let c = charge(h)
+            handDebt += (16 + 54 * c) * dt
+            while handDebt >= 1 {
+                handDebt -= 1
+                let a = rng.r(0, 6.283)
+                let from = h.at + V2(cos(a), sin(a)) * rng.r(24, 34 + 62 * c)
+                let life = rng.r(0.3, 0.45), k: Float = 0.8
+                let v = (h.at - from) * (k / (1 - exp(-k * life)))
+                addStar(p: from, v: v, life: life, k: k, g: 0, col: V3(1, 0.7, 0.36), b: 0.7 + 0.25 * c, tail: 0.12, cool: true, hand: true)
             }
+            if Int((clock - h.t0) * 4) != Int((clock - h.t0 - Double(dt)) * 4) { world.sound?.crackle(x: h.at.x, n: 1 + Int(c * 3)) }
             hand = h
             return
         }
         hand = nil
-        if h.drawing {
-            let len = zip(h.path, h.path.dropFirst()).reduce(Float(0)) { $0 + simd_distance($1.0, $1.1) }
-            guard len > 60 else { return }
-            byHand.drawn += 1
-            byHand.shells += 1
-            let pts = Fireworks.resample(h.path, n: Int(clampf(len / 6, 24, 260)))
-            let c = pts.reduce(V2(0, 0), +) / Float(pts.count)
-            trails.append((h.path, clock))
-            let calls = [L("好美！", "好美！", "Pretty!"), L("再来一个！", "再來一個！", "Again!"), L("哇！", "嘩！", "Whoa!")]
-            launchShape(pts.map { $0 - c }, to: c, call: calls[byHand.drawn % calls.count], dur: 1.2)
-            return
-        }
         let c = charge(h)
-        byHand.shells += 1
-        if c >= 0.4 { byHand.charged += 1 }
         if c >= 0.98 {
-            byHand.big += 1
-            shakudama(at: h.start, byHand: true)
+            shakudama(at: h.at, byHand: true)
             return
         }
         let small: [Shell] = [.botan, .kiku, .ring, .crossette, .strobe, .palm]
         let big: [Shell] = [.kiku, .henka, .kamuro, .yanagi, .senrin]
-        launch((c < 0.4 ? small : big).randomElement()!, to: h.start, size: 0.62 + c * 0.95 + rng.r(0, 0.1))
-    }
-
-    static func resample(_ path: [V2], n: Int) -> [V2] {
-        guard path.count > 1 else { return path }
-        var acc: [Float] = [0]
-        for (a, b) in zip(path, path.dropFirst()) { acc.append(acc.last! + simd_distance(a, b)) }
-        let total = acc.last!
-        var out: [V2] = []
-        var j = 0
-        for i in 0..<n {
-            let d = total * Float(i) / Float(max(n - 1, 1))
-            while j < acc.count - 2 && acc[j + 1] < d { j += 1 }
-            let seg = max(acc[j + 1] - acc[j], 0.001)
-            out.append(mix(path[j], path[j + 1], t: clampf((d - acc[j]) / seg, 0, 1)))
-        }
-        return out
+        launch((c < 0.4 ? small : big).randomElement()!, to: h.at, size: 0.62 + c * 0.95 + rng.r(0, 0.1))
     }
 
     static func riseAt(_ r: Rising, _ u: Float) -> V2 {
@@ -464,11 +337,9 @@ final class Fireworks {
     /// 線香花火, held from the pointer while ⌥ is down. It runs the way the real one does: a bead
     /// of molten paper-ash gathers (蕾), then bursts (牡丹), branches furiously (松葉), droops (柳),
     /// scatters its last sparks (散り菊) and drops. Let go of ⌥ and the bead falls.
-    struct Senko { var t: Float = 0; var ball: V2; var v: V2 = .zero; var held = true; var dropY: Float = 0; var gone = false; var done = false }
+    struct Senko { var t: Float = 0; var ball: V2; var v: V2 = .zero; var held = true; var dropY: Float = 0; var gone = false }
     /// The bead fell or burned out under a held ⌥: the next one is lit after a breath.
     private var relightAt: Double = 0
-    /// What the hand's sparkler has done, for the desktop hints.
-    private(set) var senkoDone = 0
     private(set) var senko: Senko?
     private(set) var lastBurst: (p: V2, t: Double) = (.zero, -100)
     private var kidSenkos: [(hand: V2, ball: V2, t: Float)] = []
@@ -506,12 +377,6 @@ final class Fireworks {
             let swing = acos(clampf((k.ball.y - anchor.y) / max(simd_length(k.ball - anchor), 0.01), -1, 1))
             if swing > 1.75 && k.t > 1.4 && k.t < 22 && hand == nil {
                 k.held = false
-                world.cast.call(L("啊……", "啊……", "Aww…"), delay: 0.5)
-            }
-            if k.t >= 22 && !k.done {
-                k.done = true
-                senkoDone += 1
-                world.cast.cheer(call: L("好稳！", "好穩！", "Steady!"))
             }
         } else {
             // It drops: a short fall, then gone.
@@ -617,27 +482,9 @@ final class Fireworks {
             front.append(SpriteGPU(a: V4(pointer.x, pointer.y + 4, 0.55, 0.95 * fade), b: V4(SK.wire.rawValue, 0.42, 0.12, 0.14),
                                    c: V4(k.ball.x, k.ball.y - r, 0, 0)))
         }
-        if k.held && k.dropY == 0 { phaseName(k, fade: fade) }
         front.append(sprite(.glow, k.ball, r: r * 9 * late, a: 0.5 * grow * fade * late, w: 1, c: V4(1, 0.42, 0.12, 1)))
         front.append(sprite(.glow, k.ball, r: r * 2.4, a: 0.95 * fade, w: 1, c: V4(1, 0.62 * late + 0.2, 0.3 * late, 1)))
         front.append(sprite(.glow, k.ball, r: r * 1.1, a: fade, w: 1, c: V4(1, 0.95, 0.8, 1)))
-    }
-
-    /// A sparkler's four ages, named as it reaches each one: 牡丹, 松葉, 柳, 散り菊.
-    private func phaseName(_ k: Senko, fade: Float) {
-        // Each age throws its sparks a different distance; the name sits just past them.
-        let phases: [(Float, Float, String, Float)] = [
-            (1.4, 3.0, L("牡丹", "牡丹", "peony"), 44), (3.0, 9.0, L("松叶", "松葉", "pine needles"), 74),
-            (9.0, 15, L("柳", "柳", "willow"), 54), (15, 22, L("散菊", "散菊", "falling chrysanthemum"), 34),
-        ]
-        guard let (t0, t1, name, reach) = phases.first(where: { k.t >= $0.0 && k.t < $0.1 }) else { return }
-        let a = smoothstepf(t0, t0 + 0.6, k.t) * (1 - smoothstepf(t1 - 0.6, t1, k.t)) * 0.8 * fade
-        let en = Lang.current == .en
-        let spec: LabelSpec = en ? .serif(name, size: 34) : .calligraphy(name, size: 38)
-        let h: Float = en ? 14 : 16
-        let half = h * LabelAtlas.aspect(spec) / 2
-        world.gLabels.append(LabelDraw(spec: spec, center: k.ball + V2(reach + half, 4), height: h,
-                                       tint: V4(1, 0.86, 0.66, a)))
     }
 
     // MARK: Bursts
@@ -790,23 +637,24 @@ final class Fireworks {
 
     /// How far the sky has darkened for the show, 0…1.
     private(set) var dusk: Float = 0
-    var veilStrength: Float = 0.5
+    var veilStrength: Float = 0.88
 
     func emit(sky back: inout [SpriteGPU], front: inout [SpriteGPU], fade: Float, dt: Float) {
         dusk += ((active || showing ? 1 : 0) - dusk) * min(dt * 0.6, 1)
         if dusk < 0.002 && !active && !showing { dusk = 0 }
-        if dusk > 0 {
-            for s in world.desk.screens {
-                back.append(SpriteGPU(a: V4(Float(s.minX), Float(s.minY), 0, dusk * veilStrength * fade),
-                                      b: V4(SK.veil.rawValue, 0.015, 0.02, 0.055), c: V4(Float(s.width), Float(s.height), 0, 0)))
-            }
-        }
+        if dusk > 0 { world.skyVeil(&back, alpha: dusk * veilStrength * fade, zenith: V3(0.012, 0.016, 0.045), warmth: 1) }
         let now = clock
         for l in lights {
             let t = Float(now - l.t0)
             let flash = exp(-t * 9)
             if flash > 0.02 {
                 back.append(sprite(.glow, l.p, r: l.radius * 0.55, a: 0.55 * flash * l.peak * fade, w: 1, c: V4(l.col.x, l.col.y, l.col.z, 1)))
+            }
+            // While the stars burn, the air and smoke they fly through glow in their colour.
+            let after = 0.1 * exp(-t * 1.3) * smoothstepf(0, 0.25, t)
+            if after > 0.01 {
+                let r = l.radius * (0.3 + 0.32 * (1 - exp(-t * 2.4)))
+                back.append(sprite(.glow, l.p + V2(0, t * 6), r: r, a: after * min(l.peak, 1.2) * fade, w: 1, c: V4(l.col.x, l.col.y, l.col.z, 1)))
             }
         }
         for s in smoke {
@@ -821,23 +669,19 @@ final class Fireworks {
         for r in rising {
             let u = Float((now - r.t0) / r.dur)
             let head = Fireworks.riseAt(r, u), tail = Fireworks.riseAt(r, max(u - (r.shaku ? 0.16 : 0.09), 0))
-            back.append(beam(tail, head, width: r.shaku ? 1.8 : 1.1, alpha: 0.9 * fade, col: V3(1, 0.78, 0.5)))
-            back.append(sprite(.glow, head, r: r.shaku ? 16 : 9, a: 0.5 * fade, w: 1, c: V4(1, 0.75, 0.45, 1)))
+            // A shell climbs as a spark with a short cooling tail that flickers, not a drawn line.
+            let flicker: Float = 0.75 + 0.25 * sin(Float(now) * 47 + r.from.x)
+            back.append(beam(tail, head, width: r.shaku ? 1.6 : 1.0, alpha: 0.8 * flicker * fade, col: V3(1, 0.66, 0.36), taper: 1))
+            back.append(sprite(.glow, head, r: r.shaku ? 14 : 8, a: 0.45 * flicker * fade, w: 1, c: V4(1, 0.72, 0.42, 1)))
         }
-        // The hand: a charging ember, or the line it is writing.
+        // The hand: a charging ember that pulses once it is full.
         if let h = hand {
-            if h.drawing { front.append(contentsOf: trailBeams(h.path, alpha: 0.95 * fade)) } else {
-                let c = charge(h)
-                let full = c >= 0.98
-                let pulse: Float = full ? 0.8 + 0.2 * sin(Float(now) * 12) : 1
-                front.append(sprite(.glow, h.start, r: (20 + 60 * c) * pulse, a: (0.3 + 0.4 * c) * fade, w: 1, c: V4(1, 0.46, 0.16, 1)))
-                front.append(sprite(.glow, h.start, r: 6 + 9 * c, a: (0.7 + 0.25 * c) * fade, w: 1, c: V4(1, 0.7, 0.36, 1)))
-                front.append(sprite(.glow, h.start, r: (2 + 2.6 * c) * (full ? pulse : 1), a: fade, w: 1, c: V4(1, 0.95, 0.82, 1)))
-            }
-        }
-        for t in trails {
-            let k = Float(now - t.t0) / 1.4
-            if k < 1 { front.append(contentsOf: trailBeams(t.path, alpha: (1 - k) * (1 - k) * 0.85 * fade)) }
+            let c = charge(h)
+            let full = c >= 0.98
+            let pulse: Float = full ? 0.8 + 0.2 * sin(Float(now) * 12) : 1
+            front.append(sprite(.glow, h.at, r: (20 + 60 * c) * pulse, a: (0.3 + 0.4 * c) * fade, w: 1, c: V4(1, 0.46, 0.16, 1)))
+            front.append(sprite(.glow, h.at, r: 6 + 9 * c, a: (0.7 + 0.25 * c) * fade, w: 1, c: V4(1, 0.7, 0.36, 1)))
+            front.append(sprite(.glow, h.at, r: (2 + 2.6 * c) * (full ? pulse : 1), a: fade, w: 1, c: V4(1, 0.95, 0.82, 1)))
         }
         // Burst light catches the top edges of windows and the Dock.
         guard !lights.isEmpty || handLight != nil || kidLight != nil else { return }
@@ -857,21 +701,8 @@ final class Fireworks {
         }
     }
 
-    /// A line written in embers: the newest stretch hot, the rest cooling to red.
-    private func trailBeams(_ path: [V2], alpha: Float) -> [SpriteGPU] {
-        guard path.count > 1 else { return [] }
-        var out: [SpriteGPU] = []
-        let n = path.count
-        for j in 1..<n {
-            let age = Float(n - j) / 90
-            let hot = max(0, 1 - age)
-            out.append(beam(path[j - 1], path[j], width: 1.5, alpha: alpha * (0.55 + 0.45 * hot), col: V3(1, 0.45 + 0.4 * hot, 0.16 + 0.3 * hot)))
-        }
-        return out
-    }
-
-    private func beam(_ a: V2, _ b: V2, width: Float, alpha: Float, col: V3) -> SpriteGPU {
-        SpriteGPU(a: V4(a.x, a.y, width, alpha), b: V4(SK.beam.rawValue, col.x, col.y, col.z), c: V4(b.x, b.y, 0, 0))
+    private func beam(_ a: V2, _ b: V2, width: Float, alpha: Float, col: V3, taper: Float = 0) -> SpriteGPU {
+        SpriteGPU(a: V4(a.x, a.y, width, alpha), b: V4(SK.beam.rawValue, col.x, col.y, col.z), c: V4(b.x, b.y, taper, 0))
     }
 }
 
@@ -897,6 +728,7 @@ struct StarOut {
     float seed [[flat]];
     float grainy [[flat]];
     float hand [[flat]];
+    float bloom [[flat]];
     float3 col [[flat]];
     float inten [[flat]];
 };
@@ -930,7 +762,11 @@ vertex StarOut starV(uint vid [[vertex_id]], uint iid [[instance_id]], device co
     float wide = fmod(fl, 8.0) > 3.5 ? 1.9 : (fl > 7.5 ? 1.45 : (fmod(flags, 32.0) > 15.5 ? 0.55 : 1.0));
     o.hand = flags > 31.5 ? 1.0 : 0.0;
     float r = (0.85 + 0.55 * (1.0 - age / life)) * (1.0 - 0.55 * f) * wide;
-    float R = r * 5.0;
+    // A burst star's head carries a soft bloom of its own colour; shed sparks and hand sparks stay bare.
+    bool cool0 = fmod(flags, 4.0) > 1.5;
+    // It comes in after the break's white flash, or a dense young burst blooms into one disc.
+    o.bloom = (seg == 0 && o.hand < 0.5 && !cool0) ? smoothstep(0.1, 0.5, age) : 0.0;
+    float R = r * (o.bloom > 0.5 ? 11.0 : 5.0);
     float2 axis = A - B;
     float len = length(axis);
     float2 dir = len > 1e-3 ? axis / len : float2(1, 0);
@@ -977,8 +813,9 @@ fragment float4 starF(StarOut in [[stage_in]], constant U& u [[buffer(1)]], devi
     float sparkle = mix(1.0, (0.2 + 1.8 * step(0.55, grain)) * (0.6 + 0.8 * tw), in.grainy);
     float core = exp(-(d * d) / (in.r * in.r) * 1.6);
     float halo = exp(-(d * d) / (in.r * in.r * 5.0)) * 0.28;
+    float bloom = exp(-(d * d) / (in.r * in.r * 26.0)) * 0.09 * in.bloom;
     float e = in.inten * sparkle;
-    float3 hot = in.col * e * (core * 1.7 + halo);
+    float3 hot = in.col * e * (core * 1.7 + halo + bloom);
     float3 rgb = 1.0 - exp(-hot * 1.5);
     // Light adds; only the white-hot core covers what is behind it a little.
     float a = saturate(core * e * 0.35);

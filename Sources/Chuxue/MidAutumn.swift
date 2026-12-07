@@ -102,11 +102,7 @@ final class MidAutumn {
 
     func emit(sky back: inout [SpriteGPU], front: inout [SpriteGPU], glass: inout [SpriteGPU], fade: Float) {
         guard active, let m = moon else { return }
-        let veil = smoothf(rise * 3) * 0.42 * fade
-        for s in world.desk.screens {
-            back.append(SpriteGPU(a: V4(Float(s.minX), Float(s.minY), 0, veil), b: V4(SK.veil.rawValue, 0.02, 0.03, 0.07),
-                                  c: V4(Float(s.width), Float(s.height), 0, 0)))
-        }
+        world.skyVeil(&back, alpha: smoothf(rise * 3) * 0.84 * fade, zenith: V3(0.016, 0.024, 0.06), warmth: 0.35)
         back.append(SpriteGPU(a: V4(m.p.x, m.p.y, m.r, fade * smoothf(rise * 4)), b: V4(SK.moon.rawValue, 0, 0, 0), c: .zero))
         for c in clouds {
             let lit = max(0, 1 - simd_distance(c.p, m.p) / (m.r * 4))

@@ -188,10 +188,7 @@ final class Rain {
 
     func emit(sky: inout [SpriteGPU], front: inout [SpriteGPU], glass: inout [SpriteGPU], fade: Float) {
         guard active else { return }
-        for s in world.desk.screens {
-            sky.append(SpriteGPU(a: V4(Float(s.minX), Float(s.minY), 0, 0.26 * fade), b: V4(SK.veil.rawValue, 0.14, 0.17, 0.22),
-                                 c: V4(Float(s.width), Float(s.height), 0, 0)))
-        }
+        world.skyVeil(&sky, alpha: 0.42 * fade, zenith: V3(0.12, 0.15, 0.19))
         for t in terus {
             sky.append(SpriteGPU(a: V4(t.x, t.top, t.r, fade), b: V4(SK.teru.rawValue, t.ang, t.seed, t.len), c: .zero))
         }

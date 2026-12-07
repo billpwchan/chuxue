@@ -1414,17 +1414,10 @@ extension Cast {
         }
     }
 
-    /// A big shell: the kids cheer, each a beat apart, and one of them calls out.
-    func cheer(call: String? = nil) {
+    /// A big shell: the kids cheer, each a beat apart.
+    func cheer() {
         let kids = men.filter { $0.species == .yukata && $0.standing && $0.act != .senko }
         for m in kids { m.cheerAt = clock + rng.r(0.15, 0.55) }
-        if let call { self.call(call) }
-    }
-
-    /// One kid says something, a beat after whatever caused it.
-    func call(_ text: String, delay: Double = 0.35) {
-        guard let m = men.filter({ $0.species == .yukata && $0.standing }).randomElement() else { return }
-        world.gLabelsPending.append((text, m.headCenter + V2(0, -26 * m.S), world.time.f + Float(delay)))
     }
 
     fileprivate func kidSenko(_ m: Snowman, _ dt: Float) {
@@ -1449,7 +1442,7 @@ extension Cast {
         var focus: V2?
         if m.act == .senko { focus = m.kidHand(-m.side) + V2(0, 8 * m.S) }
         else if let w = m.watching { focus = w }
-        else if let h = fw.hand { focus = h.drawing ? h.head : h.start }
+        else if let h = fw.hand { focus = h.at }
         else if let r = fw.climbing { focus = r }
         else if let s = fw.senko, !s.gone { focus = s.ball }
         else if fw.clock - fw.lastBurst.t < 3.5 { focus = fw.lastBurst.p }
@@ -2068,10 +2061,6 @@ extension Cast {
         if clock > m.nextSong {
             m.nextSong = clock + rng.r(9, 22)
             m.songUntil = clock + 0.9
-            if m.species == .magpie {
-                let beakTip = m.world(V2(m.side * (m.bodyR * 1.05 + m.headR * 1.6), m.bodyR * 2.2))
-                world.gLabelsPending.append((L("喳喳", "喳喳", "chak-chak"), beakTip + V2(m.side * 10, -8), world.time.f))
-            }
         }
         if clock < m.songUntil {
             let k = (m.songUntil - clock) / 0.9
@@ -2085,7 +2074,6 @@ extension Cast {
 // MARK: - Tree frogs
 
 extension Cast {
-    static var ribbit: String { L("呱", "呱", "ribbit") }
 
     fileprivate func directFrogs(_ dt: Float) {
         let frogs = men.filter { $0.species == .frog }
@@ -2132,10 +2120,6 @@ extension Cast {
             let k = m.croakT / 0.42
             m.croak = k < 0.45 ? smoothf(k / 0.45) : (k < 0.65 ? 1 : max(1 - (k - 0.65) / 0.35, 0))
             if k >= 1 { m.croakT = 0; m.croakN -= 1 }
-            if k < dt / 0.42 * 1.01 {
-                let mouth = m.world(V2(m.facing.x * m.bodyR * 0.32, m.bodyR * 1.2))
-                world.gLabelsPending.append((Cast.ribbit, mouth + V2(m.side * 8, -6), world.time.f))
-            }
         } else {
             m.croak = 0.06 + 0.05 * sin(clock * 3.1 + m.seed)
             if m.act == .idle && clock > m.nextCroak && m.tongueT < 0 {
