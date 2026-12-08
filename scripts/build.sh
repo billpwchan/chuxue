@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds Chuxue.app into build/.
+# Builds Chuxue.app into build/app.noindex/; .noindex keeps build copies out of Spotlight and Launchpad.
 #   ./scripts/build.sh            build for this Mac
 #   ./scripts/build.sh --install  build, copy to ~/Applications and open it
 #   ./scripts/build.sh --release  universal build, ad-hoc signed, packed as build/Chuxue-<version>.dmg
@@ -13,7 +13,7 @@ ARCHS=()
 swift build -c release $ARCHS
 BIN="$(swift build -c release $ARCHS --show-bin-path)/Chuxue"
 
-APP=build/Chuxue.app
+APP=build/app.noindex/Chuxue.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Chuxue"
@@ -68,7 +68,7 @@ case $MODE in
     echo "installed ~/Applications/Chuxue.app"
     ;;
   --release)
-    STAGE=build/dmg
+    STAGE=build/app.noindex/dmg
     rm -rf "$STAGE" "build/Chuxue-$VERSION.dmg"
     mkdir -p "$STAGE"
     ditto "$APP" "$STAGE/Chuxue.app"
