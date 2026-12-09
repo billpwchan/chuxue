@@ -10,6 +10,8 @@ enum Film {
     private static let size = (ProcessInfo.processInfo.environment["CHUXUE_FILM_SIZE"] ?? "1280x800").split(separator: "x").compactMap { Double($0) }
     static let W = CGFloat(size.first ?? 1280), H = CGFloat(size.count > 1 ? size[1] : 800), S: CGFloat = 2
     static let fps = 60.0
+    // CHUXUE_FILM_ZH: the menu bar of a Simplified Chinese Mac, for the 闲鱼 listing
+    private static let zh = ProcessInfo.processInfo.environment["CHUXUE_FILM_ZH"] != nil
     private static var elapsed = 0.0
 
     static func run(dir: String) -> Never {
@@ -34,13 +36,15 @@ enum Film {
         let dockW = CGFloat(apps.count + 1) * pitch + sep + 5
         let platter = CGRect(x: (W - dockW) / 2, y: H - 8 - tile * 1.2, width: dockW, height: tile * 1.2)
 
-        let notes = CGRect(x: 64, y: 96, width: 520, height: 340)
+        // CHUXUE_FILM_NOTES=<x>,<y>: only the Notes window, at that origin, for the portrait listing pictures
+        let lone = ProcessInfo.processInfo.environment["CHUXUE_FILM_NOTES"]?.split(separator: ",").compactMap { Double($0) }
+        let notes = CGRect(x: lone?.first ?? 64, y: lone?.last ?? 96, width: 520, height: 340)
         var term = CGRect(x: 500, y: 250, width: 500, height: 270)
         // CHUXUE_FILM_BARE: an empty desktop, for the scene pictures in the panel
         let bare = ProcessInfo.processInfo.environment["CHUXUE_FILM_BARE"] != nil
         func stage() {
             world.desk.stage(screens: [screen], menuBar: menuBar, dock: platter,
-                             windows: bare ? [] : [Win(id: 2, rect: term), Win(id: 1, rect: notes)])
+                             windows: bare ? [] : lone != nil ? [Win(id: 1, rect: notes)] : [Win(id: 2, rect: term), Win(id: 1, rect: notes)])
         }
         stage()
         world.screensChanged()
@@ -113,7 +117,8 @@ enum Film {
             // desktop under the overlay
             NSColor.black.setFill(); NSRect(x: 0, y: 0, width: W, height: H).fill()
             wallpaper.draw(in: NSRect(x: 0, y: 0, width: W, height: H), from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
-            if let notesImg, let termImg { drawWindow(notesImg, notes); drawWindow(termImg, term) }
+            if let notesImg { drawWindow(notesImg, notes) }
+            if let termImg, lone == nil { drawWindow(termImg, term) }
             dockImg.draw(in: NSRect(x: 0, y: 0, width: W, height: H), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             ctx.flush()
             tex.replace(region: region, mipmapLevel: 0, withBytes: ctx.data!, bytesPerRow: pw * 4)
@@ -476,8 +481,8 @@ enum Film {
             }
             var x: CGFloat = 20
             x += symbol("applelogo", x, size: 14) + 20
-            x += text("Notes", x, bold: true) + 20
-            for item in ["File", "Edit", "Format", "View", "Window", "Help"] { x += text(item, x) + 20 }
+            x += text(zh ? "备忘录" : "Notes", x, bold: true) + 20
+            for item in zh ? ["文件", "编辑", "格式", "显示", "窗口", "帮助"] : ["File", "Edit", "Format", "View", "Window", "Help"] { x += text(item, x) + 20 }
 
             var r = W - 16
             let stamp = Film.stamp(for: Settings.shared.targetScene)
@@ -536,8 +541,8 @@ enum Film {
         case .autumn: date = day(2027, 11, 12, 17, 30)
         }
         let f = DateFormatter()
-        f.locale = Locale(identifier: "en_GB")
-        f.dateFormat = "EEE d MMM  HH:mm"
+        f.locale = Locale(identifier: zh ? "zh_CN" : "en_GB")
+        f.dateFormat = zh ? "M月d日 EEE  HH:mm" : "EEE d MMM  HH:mm"
         return f.string(from: date)
     }
 }

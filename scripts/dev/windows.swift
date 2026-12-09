@@ -7,32 +7,35 @@ import SwiftUI
 let args = CommandLine.arguments
 let out = args.count > 1 ? args[1] : "build/film"
 let command = args.count > 2 ? args[2] : "brew install --cask billpwchan/tap/chuxue"
+// CHUXUE_FILM_ZH=1: the Notes window as it reads on a Simplified Chinese Mac
+let zh = ProcessInfo.processInfo.environment["CHUXUE_FILM_ZH"] != nil
+func t(_ en: String, _ hans: String) -> String { zh ? hans : en }
 
 struct NotesView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: .constant("winter")) {
                 Section("iCloud") {
-                    Label("Notes", systemImage: "folder").tag("notes")
-                    Label("Seasons", systemImage: "folder").tag("winter")
-                    Label("Recipes", systemImage: "folder").tag("recipes")
+                    Label(t("Notes", "备忘录"), systemImage: "folder").tag("notes")
+                    Label(t("Seasons", "四季"), systemImage: "folder").tag("winter")
+                    Label(t("Recipes", "食谱"), systemImage: "folder").tag("recipes")
                 }
             }
             .navigationSplitViewColumnWidth(170)
         } detail: {
             VStack(alignment: .leading, spacing: 14) {
-                Text("24 December 2026 at 21:40")
+                Text(t("24 December 2026 at 21:40", "2026年12月24日 21:40"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
-                Text("Next year")
+                Text(t("Next year", "明年"))
                     .font(.system(size: 24, weight: .bold))
                 VStack(alignment: .leading, spacing: 9) {
-                    row("First snow on the Dock", done: true)
-                    row("Count down to 2027", done: false)
-                    row("Cherry blossom in April", done: false)
-                    row("Fireworks festival in August", done: false)
-                    row("Mooncakes under a full moon", done: false)
+                    row(t("First snow on the Dock", "看 Dock 上的初雪"), done: true)
+                    row(t("Count down to 2027", "倒数 2027"), done: false)
+                    row(t("Cherry blossom in April", "四月去看樱花"), done: false)
+                    row(t("Fireworks festival in August", "八月的花火大会"), done: false)
+                    row(t("Mooncakes under a full moon", "中秋赏月吃月饼"), done: false)
                 }
                 .font(.system(size: 14))
                 Spacer()
@@ -108,7 +111,7 @@ func makeWindow<V: View>(_ view: V, title: String, size: NSSize, toolbar: Bool) 
     return w
 }
 
-let notes = makeWindow(NotesView(), title: "Next year", size: NSSize(width: 520, height: 340), toolbar: true)
+let notes = makeWindow(NotesView(), title: t("Next year", "明年"), size: NSSize(width: 520, height: 340), toolbar: true)
 let term = makeWindow(TerminalView(command: command), title: "chuxue — -zsh — 80×20", size: NSSize(width: 500, height: 270), toolbar: false)
 
 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
