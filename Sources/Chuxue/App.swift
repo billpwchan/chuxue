@@ -20,7 +20,7 @@ enum Main {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var controller: Controller?
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
@@ -60,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         popover.behavior = .transient
         popover.animates = true
+        popover.delegate = self
         let panel = PanelView(actions: PanelActions(
             shake: { [weak self] in self?.controller?.world.shakeAll() },
             countdown: { [weak self] in self?.controller?.world.countdown.rehearse() },
@@ -118,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if firstRun || ProcessInfo.processInfo.environment["CHUXUE_OPEN_PANEL"] != nil {
             UserDefaults.standard.set(true, forKey: "welcomed")
             DispatchQueue.main.asyncAfter(deadline: .now() + (firstRun ? 14 : 1.2)) { [weak self] in
-                if self?.popover.isShown == false { self?.togglePanel() }
+                if self?.popover.isShown == false { self?.showPanel() }
             }
         }
     }
@@ -126,7 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Opening the app again (Finder, Spotlight, Apps) brings up the panel: the menu bar icon
     /// may be hidden behind the notch or the menu bar's own settings.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !popover.isShown { togglePanel() }
+        showPanel()
         return false
     }
 
@@ -135,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for url in urls where url.scheme == "chuxue" {
             if Store.shared.redeem(url.absoluteString) {
                 CollectionBoxState.shared.thank()
-                if !popover.isShown { togglePanel() }
+                showPanel()
             }
         }
     }
@@ -148,11 +149,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func togglePanel() {
-        guard let button = statusItem.button else { return }
+        guard let item = statusItem, let button = item.button else { return }
         if popover.isShown { popover.performClose(nil) } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
+    }
+
+    /// Opens the panel without a click on the icon: under the icon when it shows, otherwise under the
+    /// right end of the menu bar, since the icon may sit behind the notch or be hidden in the menu bar's settings.
+    private func showPanel() {
+        guard let item = statusItem, let button = item.button, !popover.isShown else { return }
+        if Self.showing(button) {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        } else {
+            guard let screen = NSScreen.main, let anchor = panelAnchor.contentView else { return }
+            let top = screen.visibleFrame.maxY
+            panelAnchor.setFrame(NSRect(x: screen.visibleFrame.maxX - 190, y: top - 1, width: 1, height: 1), display: false)
+            panelAnchor.orderFrontRegardless()
+            popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        }
+        NSApp.activate()
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    func popoverDidClose(_ notification: Notification) { panelAnchor.orderOut(nil) }
+
+    private lazy var panelAnchor: NSWindow = {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1), styleMask: .borderless, backing: .buffered, defer: true)
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.ignoresMouseEvents = true
+        w.level = .statusBar
+        w.collectionBehavior = [.canJoinAllSpaces, .transient, .ignoresCycle]
+        return w
+    }()
+
+    private static func showing(_ button: NSStatusBarButton) -> Bool {
+        guard let w = button.window, w.isVisible, w.occlusionState.contains(.visible),
+              let screen = NSScreen.screens.first(where: { $0.frame.intersects(w.frame) }) else { return false }
+        // On a notched display, icons pushed left of the notch's right edge are hidden behind it.
+        if screen.safeAreaInsets.top > 0, let right = screen.auxiliaryTopRightArea, w.frame.minX < right.minX { return false }
+        return true
     }
 }
 
@@ -215,7 +253,8 @@ enum Install {
     /// Returns true when the copy was launched and this instance is about to quit.
     static func moveToApplications() -> Bool {
         let here = Bundle.main.bundleURL
-        guard bundled, here.path.hasPrefix("/Volumes/") || here.path.contains("/AppTranslocation/") else { return false }
+        let readOnly = (try? here.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true
+        guard bundled, here.path.contains("/AppTranslocation/") || (here.path.hasPrefix("/Volumes/") && readOnly) else { return false }
         NSApp.activate()
         let ask = NSAlert()
         ask.messageText = L("把初雪移到「应用程序」文件夹？", "把初雪移到「應用程式」檔案夾？", "Move Chuxue to Applications?")
@@ -247,8 +286,15 @@ enum Install {
         clearQuarantine(dest)
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: dest, configuration: config) { _, _ in
-            DispatchQueue.main.async { NSApp.terminate(nil) }
+        NSWorkspace.shared.openApplication(at: dest, configuration: config) { _, error in
+            DispatchQueue.main.async {
+                if error == nil { NSApp.terminate(nil); return }
+                let fail = NSAlert()
+                fail.messageText = L("已经移过去了", "已經移過去了", "Moved")
+                fail.informativeText = L("请从「应用程序」文件夹打开初雪。", "請從「應用程式」檔案夾打開初雪。", "Open Chuxue from your Applications folder.")
+                fail.runModal()
+                NSApp.terminate(nil)
+            }
         }
         return true
     }
