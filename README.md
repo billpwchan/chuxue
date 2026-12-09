@@ -77,8 +77,8 @@ The first few times a scene comes on, a small hint above the Dock shows the way.
 Click any scene in the menu to try it on your own desktop for a minute and a half first.
 
 **Buy:** the store opens soon. To hear the day it does, choose **Watch → Custom → Releases** at the top of this page.
-Your receipt will carry a key. Copy it, open the menu, click **Redeem** and press ⌘V.
-The key is checked on your Mac and never sent anywhere. The code stays open under the MIT licence; the Collection is how the work gets paid for.
+Your receipt will carry a 16-character code. Open the menu, click **Redeem** and type or paste it; case and dashes don’t matter.
+The code is checked on your Mac and never sent anywhere. The code stays open under the MIT licence; the Collection is how the work gets paid for.
 
 ## Install
 

@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/billpwchan/chuxue/releases/latest"><b>下载</b></a>
+  <a href="https://chuxue.billpwchan.art"><b>下载</b></a>
   &nbsp;·&nbsp; <code>brew install --cask billpwchan/tap/chuxue</code>
   &nbsp;·&nbsp; macOS 14+ · Apple 芯片和 Intel
 </p>
@@ -72,12 +72,12 @@
 
 **初雪永远免费。** 每个节日在它自己的那几天也免费：跨年、新春（除夕到元宵）、七夕、中秋。到了那天晚上，大家的桌面一起变。
 
-**收藏版**让每个场景在任何一天都能打开：花吹雪、梅雨、花火大会、红叶跟着季节来，节日随时可看，以后新加的场景也都在里面。一次付款，用支付宝或微信是 **¥38**，用银行卡是 **US$6.99**。没有订阅，不用注册。
+**收藏版**让每个场景在任何一天都能打开：花吹雪、梅雨、花火大会、红叶跟着季节来，节日随时可看，以后新加的场景也都在里面。一次付款 **¥1.99**，没有订阅，不用注册。
 
 在菜单里点任意一个场景，可以先在自己的桌面上试看一分半钟。
 
-**购买：** 商店很快开张，支持支付宝和微信。想第一时间知道，可以在本页顶部点 **Watch → Custom → Releases**。
-付款后会收到兑换码：复制它，打开菜单点「兑换码」，再按 ⌘V。
+**购买：** 在闲鱼购买，付款后自动发来一个 16 位兑换码。小店正在上架，开张后链接放在 [chuxue.billpwchan.art](https://chuxue.billpwchan.art/#buy)。
+收到兑换码后，打开菜单点「兑换码」，输入或粘贴进去就好，大小写和横线都不要紧。
 兑换码只在你的 Mac 上校验，不会发送到任何地方。代码仍以 MIT 许可证开源，买收藏版是为这份工作付钱。
 
 ## 安装
@@ -88,7 +88,7 @@
 brew install --cask billpwchan/tap/chuxue
 ```
 
-**下载**：从 [Releases](https://github.com/billpwchan/chuxue/releases/latest) 下载 `.dmg`，把初雪拖进「应用程序」。
+**下载**：从 [chuxue.billpwchan.art](https://chuxue.billpwchan.art)（国内更快）或 [Releases](https://github.com/billpwchan/chuxue/releases/latest) 下载 `.dmg`，把初雪拖进「应用程序」。
 初雪是开源软件，用的是临时签名，没有经过苹果公证，所以第一次打开时 macOS 会拦下来。
 打开**系统设置 → 隐私与安全性**，往下翻，点**仍要打开**。也可以在终端里运行：
 
