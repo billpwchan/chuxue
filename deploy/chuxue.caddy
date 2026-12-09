@@ -1,0 +1,43 @@
+# The download page, served by the shared gateway from /srv/sites/chuxue/current (deploy/deploy.sh swaps it
+# atomically on each release). /healthz answers without touching the files.
+chuxue.billpwchan.art {
+	encode zstd gzip
+	handle /healthz {
+		respond "ok" 200
+	}
+	handle {
+		root * /srv/sites/chuxue/current
+		header {
+			X-Content-Type-Options nosniff
+			Referrer-Policy strict-origin-when-cross-origin
+			X-Frame-Options SAMEORIGIN
+		}
+		@html path / /index.html
+		header @html Cache-Control "no-cache"
+		@media path /media/*
+		header @media Cache-Control "public, max-age=86400"
+		# Same name on every release, so browsers revalidate; the attachment header keeps it a download
+		@dmg path /Chuxue.dmg
+		header @dmg {
+			Content-Disposition "attachment; filename=\"Chuxue.dmg\""
+			Cache-Control "no-cache"
+		}
+		file_server
+	}
+	# Page opens and downloads only, without addresses.
+	log chuxue {
+		output stdout
+		format filter {
+			wrap json
+			request>remote_ip delete
+			request>remote_port delete
+			request>client_ip delete
+			request>headers>X-Forwarded-For delete
+			request>headers>Cookie delete
+			request>tls delete
+			resp_headers delete
+		}
+	}
+	@notcounted not path / /index.html /Chuxue.dmg
+	log_skip @notcounted
+}
