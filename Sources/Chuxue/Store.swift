@@ -26,15 +26,19 @@ final class Store: ObservableObject {
         if let s = ProcessInfo.processInfo.environment["CHUXUE_OWNED"] { owned = s == "1" }
     }
 
-    /// Where the Collection is bought: Alipay and WeChat through 爱发电 for Simplified Chinese, a card checkout elsewhere.
+    /// Mainland China buys on 闲鱼 through a page served from Tokyo (GitHub is unreliable there);
+    /// everyone else through the card checkout linked from the README.
+    static var inChina: Bool { Locale.current.region?.identifier == "CN" || Lang.current == .hans }
+
     static var checkout: URL {
+        if inChina { return URL(string: "https://chuxue.billpwchan.art/#buy")! }
         let zh = "https://github.com/billpwchan/chuxue/blob/main/README.zh-CN.md"
         var c = URLComponents(string: L(zh, zh, "https://github.com/billpwchan/chuxue"))!
         c.fragment = L("免费和收藏版", "免费和收藏版", "free-and-the-collection")
         return c.url!
     }
 
-    static var price: String { L("¥38", "US$6.99", "$6.99") }
+    static var price: String { inChina ? "¥1.99" : L("US$6.99", "US$6.99", "$6.99") }
 
     func isOpen(_ id: SceneID, on date: Date = Date()) -> Bool { owned || id.isFree(on: date) }
 
@@ -63,17 +67,53 @@ final class Store: ObservableObject {
         return true
     }
 
+    /// Finds a signed key or a short code anywhere in the text; a short code comes back normalised.
     static func findKey(in text: String) -> String? {
-        let pattern = try! NSRegularExpression(pattern: "CX-[A-Za-z0-9_-]{90,100}")
         let ns = text as NSString
-        for m in pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+        let all = NSRange(location: 0, length: ns.length)
+        for m in longKey.matches(in: text, range: all) {
             let k = ns.substring(with: m.range)
-            if valid(k) { return k }
+            if validLong(k) { return k }
+        }
+        for m in shortCode.matches(in: text, range: all) {
+            let c = normalize(ns.substring(with: m.range))
+            if validCode(c) { return c }
         }
         return nil
     }
 
-    private static func valid(_ key: String) -> Bool {
+    private static let longKey = try! NSRegularExpression(pattern: "CX-[A-Za-z0-9_-]{90,100}")
+    private static let shortCode = try! NSRegularExpression(pattern: "(?<![A-Za-z0-9])[A-Za-z0-9]{4}(?:[- ]?[A-Za-z0-9]{4}){3}(?![A-Za-z0-9])")
+
+    private static func valid(_ key: String) -> Bool { validLong(key) || validCode(normalize(key)) }
+
+    // Short codes: 16 characters of Crockford base32 (80 bits), easy to read off a phone and type.
+    // Only a 12-byte hash of each ships (Resources/codes.bin, from scripts/license/codes.swift),
+    // so a code can't be read out of the app, only bought.
+    private static let codeHashes: Set<Data> = {
+        let dev = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Resources/codes.bin").standardized
+        guard let d = try? Data(contentsOf: Bundle.main.url(forResource: "codes", withExtension: "bin") ?? dev) else { return [] }
+        return Set(stride(from: 0, to: d.count - 11, by: 12).map { d.subdata(in: $0..<$0 + 12) })
+    }()
+
+    /// Upper case without separators; O reads as 0, I and L as 1, as Crockford base32 allows.
+    private static func normalize(_ s: String) -> String {
+        String(s.uppercased().compactMap { c -> Character? in
+            switch c {
+            case "-", " ": return nil
+            case "O": return "0"
+            case "I", "L": return "1"
+            default: return c
+            }
+        })
+    }
+
+    private static func validCode(_ c: String) -> Bool {
+        guard c.count == 16 else { return false }
+        return codeHashes.contains(Data(SHA256.hash(data: Data(("chuxue/code/" + c).utf8)).prefix(12)))
+    }
+
+    private static func validLong(_ key: String) -> Bool {
         guard key.hasPrefix("CX-"),
               let raw = Data(base64URL: String(key.dropFirst(3))), raw.count == 72,
               let pkData = Data(base64Encoded: publicKey),
