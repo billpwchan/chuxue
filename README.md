@@ -141,7 +141,7 @@ No. The overlay ignores the mouse, except right over a snowman or while you hold
 Yes. The weather falls on every screen, and the Dock is wherever your Dock is.
 
 **Is there sound?**
-Only if you want it. A music box plays four carols in the winter scenes, synthesised on the device, and the fireworks and firecrackers have sounds of their own. Both are off until you turn them on.
+Only if you want it. A music box plays four carols in the winter scenes, synthesised on the device, and the fireworks at the Fireworks Festival and on New Year’s Eve have sounds of their own. Both are off until you turn them on.
 
 **How do I stop it?**
 Press ⌃⌥⌘S, or click ❄︎ in the menu bar and switch it off.
