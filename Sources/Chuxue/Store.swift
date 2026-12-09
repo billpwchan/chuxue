@@ -75,15 +75,23 @@ final class Store: ObservableObject {
             let k = ns.substring(with: m.range)
             if validLong(k) { return k }
         }
-        for m in shortCode.matches(in: text, range: all) {
-            let c = normalize(ns.substring(with: m.range))
+        let flat = flatten(text) as NSString
+        for m in shortCode.matches(in: flat as String, range: NSRange(location: 0, length: flat.length)) {
+            let c = normalize(flat.substring(with: m.range))
             if validCode(c) { return c }
         }
         return nil
     }
 
+    /// A code typed with a Chinese input method: full-width letters, digits and spaces, and dashes like ——.
+    private static func flatten(_ s: String) -> String {
+        var t = s.precomposedStringWithCompatibilityMapping
+        for d in ["‐", "‑", "‒", "–", "—", "―", "−"] { t = t.replacingOccurrences(of: d, with: "-") }
+        return t
+    }
+
     private static let longKey = try! NSRegularExpression(pattern: "CX-[A-Za-z0-9_-]{90,100}")
-    private static let shortCode = try! NSRegularExpression(pattern: "(?<![A-Za-z0-9])[A-Za-z0-9]{4}(?:[- ]?[A-Za-z0-9]{4}){3}(?![A-Za-z0-9])")
+    private static let shortCode = try! NSRegularExpression(pattern: "(?<![A-Za-z0-9])[A-Za-z0-9]{4}(?:[- ]{0,2}[A-Za-z0-9]{4}){3}(?![A-Za-z0-9])")
 
     private static func valid(_ key: String) -> Bool { validLong(key) || validCode(normalize(key)) }
 
