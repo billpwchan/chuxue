@@ -5,7 +5,7 @@
 #   ./scripts/build.sh --release  universal build, ad-hoc signed, packed as build/Chuxue-<version>.dmg
 set -euo pipefail
 cd "${0:A:h}/.."
-VERSION=2.0.1
+VERSION=2.1.0
 MODE=${1:-}
 
 ARCHS=()
@@ -17,7 +17,7 @@ APP=build/app.noindex/Chuxue.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Chuxue"
-cp Resources/AppIcon.icns Resources/moon.jpg Resources/milkyway.jpg "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns Resources/moon.jpg Resources/milkyway.jpg Resources/codes.bin "$APP/Contents/Resources/"
 cp -R Resources/scenes "$APP/Contents/Resources/"
 for lang in en zh-Hans zh-Hant; do
   mkdir -p "$APP/Contents/Resources/$lang.lproj"
@@ -68,13 +68,11 @@ case $MODE in
     echo "installed ~/Applications/Chuxue.app"
     ;;
   --release)
-    STAGE=build/app.noindex/dmg
-    rm -rf "$STAGE" "build/Chuxue-$VERSION.dmg"
-    mkdir -p "$STAGE"
-    ditto "$APP" "$STAGE/Chuxue.app"
-    ln -s /Applications "$STAGE/Applications"
-    hdiutil create -quiet -volname Chuxue -srcfolder "$STAGE" -ov -format UDZO "build/Chuxue-$VERSION.dmg"
-    rm -rf "$STAGE"
+    # dmgbuild lays out the window (background, icon places) without driving Finder, so it runs on CI.
+    [[ -x build/dmgbuild-env/bin/dmgbuild ]] || { python3 -m venv build/dmgbuild-env && build/dmgbuild-env/bin/pip install -q 'dmgbuild==2.0.*'; }
+    rm -f "build/Chuxue-$VERSION.dmg"
+    build/dmgbuild-env/bin/dmgbuild -s scripts/dmg/settings.py -D app="$APP" -D background=Resources/dmg/background.png \
+      Chuxue "build/Chuxue-$VERSION.dmg"
     shasum -a 256 "build/Chuxue-$VERSION.dmg"
     ;;
 esac
