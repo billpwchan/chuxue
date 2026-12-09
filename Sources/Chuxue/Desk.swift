@@ -75,7 +75,6 @@ final class Desk {
         guard now - lastDockQuery > 1.0 else { return false }
         lastDockQuery = now
         let trusted = AXIsProcessTrusted()
-        if Settings.shared.axTrusted != trusted { Settings.shared.axTrusted = trusted }
         let old = dock
         dock = (trusted ? axDock() : nil) ?? estimatedDock()
         return old != dock

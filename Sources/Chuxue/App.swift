@@ -46,6 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if Install.moveToApplications() { return }
+        Install.quitOtherCopies()
         controller = Controller(renderer: Renderer())
         NSApp.mainMenu = Self.editMenu()
 
@@ -65,13 +67,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let s = Settings.shared
                 s.track = (s.track + 1) % MusicBox.songs.count
                 if s.music && s.snowing && s.targetScene.hasCarols { self?.music.play(track: s.track) }
-            },
-            openAccessibility: {
-                let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-                _ = AXIsProcessTrustedWithOptions(opts)
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                    NSWorkspace.shared.open(url)
-                }
             },
             quit: { NSApp.terminate(nil) }))
         let host = NSHostingController(rootView: panel)
@@ -126,6 +121,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if self?.popover.isShown == false { self?.togglePanel() }
             }
         }
+    }
+
+    /// Opening the app again (Finder, Spotlight, Apps) brings up the panel: the menu bar icon
+    /// may be hidden behind the notch or the menu bar's own settings.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !popover.isShown { togglePanel() }
+        return false
     }
 
     /// chuxue://redeem/<key>, from the receipt.
@@ -201,5 +203,70 @@ enum Hotkey {
         }, 1, &spec, nil, nil)
         let id = EventHotKeyID(signature: OSType(0x4348_5855), id: 1)
         RegisterEventHotKey(UInt32(kVK_ANSI_S), UInt32(cmdKey | optionKey | controlKey), id, GetApplicationEventTarget(), 0, &ref)
+    }
+}
+
+/// Where the app runs from. Opened straight from the disk image (or from a folder macOS translocates),
+/// it would vanish when the image is ejected and could not open at login.
+enum Install {
+    private static var bundled: Bool { Bundle.main.bundleIdentifier != nil }
+
+    /// Offers to copy the app into Applications and relaunch it from there.
+    /// Returns true when the copy was launched and this instance is about to quit.
+    static func moveToApplications() -> Bool {
+        let here = Bundle.main.bundleURL
+        guard bundled, here.path.hasPrefix("/Volumes/") || here.path.contains("/AppTranslocation/") else { return false }
+        NSApp.activate()
+        let ask = NSAlert()
+        ask.messageText = L("把初雪移到「应用程序」文件夹？", "把初雪移到「應用程式」檔案夾？", "Move Chuxue to Applications?")
+        ask.informativeText = L("它现在是从安装盘里直接打开的。移过去以后，推出安装盘也能继续用。",
+                                "它現在是從安裝碟裡直接打開的。移過去以後，退出安裝碟也能繼續用。",
+                                "It is running straight from the disk image. Once moved, it keeps working after you eject the image.")
+        ask.addButton(withTitle: L("移到应用程序", "移到應用程式", "Move to Applications"))
+        ask.addButton(withTitle: L("不用了", "不用了", "Not Now"))
+        guard ask.runModal() == .alertFirstButtonReturn else { return false }
+
+        let fm = FileManager.default
+        let system = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        let folder = fm.isWritableFile(atPath: system.path) ? system : fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
+        let dest = folder.appendingPathComponent("Chuxue.app")
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            if fm.fileExists(atPath: dest.path) { try fm.trashItem(at: dest, resultingItemURL: nil) }
+            try fm.copyItem(at: here, to: dest)
+        } catch {
+            let fail = NSAlert()
+            fail.messageText = L("没能移过去", "沒能移過去", "Couldn’t move it")
+            fail.informativeText = L("请把安装盘里的初雪拖到「应用程序」文件夹，再从那里打开。",
+                                     "請把安裝碟裡的初雪拖到「應用程式」檔案夾，再從那裡打開。",
+                                     "Drag Chuxue from the disk image into Applications, then open it from there.")
+            fail.runModal()
+            return false
+        }
+        // This copy was already opened by the user, so the moved one needn't ask macOS again.
+        clearQuarantine(dest)
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: dest, configuration: config) { _, _ in
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
+        return true
+    }
+
+    /// A second copy started from somewhere else (a newer disk image, say) replaces the running one.
+    static func quitOtherCopies() {
+        guard bundled, let id = Bundle.main.bundleIdentifier else { return }
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: id) where app != .current {
+            kill(app.processIdentifier, SIGTERM)
+        }
+    }
+
+    private static func clearQuarantine(_ url: URL) {
+        let name = "com.apple.quarantine"
+        removexattr(url.path, name, XATTR_NOFOLLOW)
+        guard let items = FileManager.default.enumerator(atPath: url.path) else { return }
+        for case let rel as String in items {
+            removexattr(url.appendingPathComponent(rel).path, name, XATTR_NOFOLLOW)
+        }
     }
 }

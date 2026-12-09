@@ -21,7 +21,6 @@ final class Settings: ObservableObject {
     @Published var language: String {
         didSet { d.set(language, forKey: "language"); Lang.chosen = Lang(rawValue: language) }
     }
-    @Published var axTrusted = false
 
     private init() {
         d.register(defaults: [

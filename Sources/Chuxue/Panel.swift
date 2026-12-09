@@ -5,10 +5,9 @@ struct PanelActions {
     let shake: () -> Void
     let countdown: () -> Void
     let nextTrack: () -> Void
-    let openAccessibility: () -> Void
     let quit: () -> Void
 
-    static let none = PanelActions(shake: {}, countdown: {}, nextTrack: {}, openAccessibility: {}, quit: {})
+    static let none = PanelActions(shake: {}, countdown: {}, nextTrack: {}, quit: {})
 }
 
 struct PanelView: View {
@@ -149,36 +148,20 @@ struct PanelView: View {
     }
 
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if !s.axTrusted {
-                Button(action: actions.openAccessibility) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "dock.rectangle")
-                        Text(L("允许「辅助功能」读取 Dock 的准确宽度", "允許「輔助使用」讀取 Dock 的準確寬度", "Allow Accessibility to read the Dock’s exact width"))
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .font(.system(size: 12))
-                }
+        HStack {
+            Toggle(L("登录时打开", "登入時開啟", "Open at login"), isOn: Binding(get: { s.launchAtLogin }, set: { s.launchAtLogin = $0 }))
+                .toggleStyle(.checkbox)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+            Spacer()
+            LanguageMenu(s: s)
+            Button(L("退出", "結束", "Quit"), action: actions.quit)
+                .padding(.leading, 12)
                 .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
-                .padding(.top, 14)
-            }
-            HStack {
-                Toggle(L("登录时打开", "登入時開啟", "Open at login"), isOn: Binding(get: { s.launchAtLogin }, set: { s.launchAtLogin = $0 }))
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                LanguageMenu(s: s)
-                Button(L("退出", "結束", "Quit"), action: actions.quit)
-                    .padding(.leading, 12)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.top, 14)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
         }
+        .padding(.top, 14)
     }
 
     /// A card picks its scene and starts it; today's card while following the calendar changes nothing.
@@ -367,7 +350,7 @@ private struct CollectionBox: View {
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
                 if entering && !thanks {
-                    TextField(L("按 ⌘V 粘贴兑换码", "按 ⌘V 貼上兌換碼", "Paste your key with ⌘V"), text: $ui.code)
+                    TextField(L("输入或粘贴兑换码", "輸入或貼上兌換碼", "Type or paste your key"), text: $ui.code)
                         .textFieldStyle(.plain)
                         .font(.system(size: 11))
                         .focused($focused)
@@ -638,6 +621,12 @@ enum PanelShot {
             Store.shared.startTrial(.fireworks)
             shoot(AnyView(PanelView(actions: .none)), background: panelBG, to: "\(dir)/panel_trial.png")
             Store.shared.endTrial()
+            let box = CollectionBoxState.shared
+            box.entering = true
+            box.code = "7K2M-Q9XP-D4H"
+            shoot(AnyView(PanelView(actions: .none)), background: panelBG, to: "\(dir)/panel_redeem.png")
+            box.entering = false
+            box.code = ""
         }
         let model = CoachModel()
         for id in [SceneID.fireworks, .qixi, .snow] {
