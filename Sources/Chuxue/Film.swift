@@ -535,7 +535,8 @@ enum Film {
         switch scene {
         case .snow: date = day(2026, 12, 24, 21, 41)
         case .countdown: date = struck ? day(2027, 1, 1, 0, 0) : day(2026, 12, 31, 23, 59)
-        case .lunarNewYear: date = lunar(1, 1, 20, 8)
+        // sky lanterns only rise around the Lantern Festival
+        case .lunarNewYear: date = lunar(1, ProcessInfo.processInfo.environment["CHUXUE_LANTERN"] != nil ? 15 : 1, 20, 8)
         case .sakura: date = day(2027, 4, 3, 14, 20)
         case .rain: date = day(2027, 6, 18, 16, 5)
         case .qixi: date = lunar(7, 7, 21, 30)
