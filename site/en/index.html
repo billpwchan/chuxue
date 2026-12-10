@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chuxue · Snow on your Mac, fireworks at midnight</title>
+<meta name="description" content="Snow settles on your Dock and windows, and snowmen move in. At midnight on New Year’s Eve your desktop counts down and the fireworks go up. Free and open source, for macOS 14 and later.">
+<meta property="og:title" content="Chuxue · Snow on your Mac, fireworks at midnight">
+<meta property="og:description" content="Snow settles on your Dock and windows, and snowmen move in. At midnight on New Year’s Eve your desktop counts down to 2027.">
+<meta property="og:image" content="https://chuxue.billpwchan.art/media/og.jpg">
+<meta property="og:url" content="https://chuxue.billpwchan.art/en/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" hreflang="zh" href="https://chuxue.billpwchan.art/">
+<link rel="alternate" hreflang="en" href="https://chuxue.billpwchan.art/en/">
+<link rel="alternate" hreflang="x-default" href="https://chuxue.billpwchan.art/en/">
+<meta name="theme-color" content="#0a0e1a">
+<link rel="icon" href="../media/icon.png">
+<link rel="apple-touch-icon" href="../media/icon.png">
+<link rel="stylesheet" href="../page.css">
+</head>
+<body>
+<div class="wrap top">
+  <a class="mark" href="#"><img src="../media/icon.png" alt="">Chuxue</a>
+  <nav><a href="#install">Install</a><a href="#scenes">Scenes</a><a href="#collection">Collection</a><a href="#faq">FAQ</a><a href="../?lang=zh" lang="zh">中文</a></nav>
+</div>
+
+<div class="film">
+  <video id="film" autoplay muted loop playsinline preload="auto" poster="../media/poster.jpg" width="1440" height="900"
+         aria-label="A Mac desktop on New Year’s Eve: points of light count three, two, one and become 2027 as fireworks go up. A snowman is set on a window and flies off when the window is shaken. Then cherry blossom, a fireworks festival, lions for the Lunar New Year, the Milky Way and the Mid-Autumn moon.">
+    <source src="../media/hero.mp4" type="video/mp4">
+  </video>
+</div>
+
+<div class="wrap intro">
+  <div>
+    <h1>Chuxue</h1>
+    <p class="lede">It snows on your Mac, and snowmen move in.</p>
+    <p class="more">Snow settles on the Dock and on your windows. Pick a snowman up, set it on a window, and shake the window. ⌥-click one to hit it with a snowball, and it throws one back, at the glass.</p>
+    <p class="more"><b>On December 31, leave your Mac on until midnight.</b> Points of light count down from ten over your desktop, turn into 2027, and the fireworks go up. That’s free for everyone, on the 31st and the 1st.</p>
+  </div>
+  <div class="get" id="download">
+    <a class="btn" href="../Chuxue.dmg" download>Download <small>Free · 7 MB</small></a>
+    <p class="meta">macOS 14 or later · Apple silicon and Intel<br>No network, no permissions, open source</p>
+    <div class="phone">
+      <b>Chuxue is a Mac app.</b><br>Open <b>chuxue.billpwchan.art/en</b> in a browser on your Mac.
+      <br><button class="btn" id="copy" type="button">Copy the address</button>
+    </div>
+  </div>
+</div>
+
+<section class="wrap" id="install">
+  <h2>Install</h2>
+  <p class="sub">With Homebrew it’s one line: <code>brew install --cask billpwchan/tap/chuxue</code></p>
+
+  <div class="step">
+    <div>
+      <div class="n">01</div>
+      <h3>Drag it to Applications</h3>
+      <p>Open Chuxue.dmg and drop Chuxue on the folder next to it.</p>
+    </div>
+    <div class="shot"><img src="../media/install.jpg" width="1280" height="896" loading="lazy" alt="The disk image window: Chuxue on the left, the Applications folder on the right, an arrow between them."></div>
+  </div>
+
+  <div class="step">
+    <div>
+      <div class="n">02</div>
+      <h3>Allow it once</h3>
+      <p>Chuxue is one person’s open-source project and isn’t notarised by Apple yet, so macOS stops it the first time you open it. Close that message, then go to System Settings and allow it there. You only do this once, and the Homebrew install skips it.</p>
+    </div>
+    <div>
+      <div class="path"><span>System Settings</span><i>›</i><span>Privacy &amp; Security</span><i>›</i><span class="go">Open Anyway</span></div>
+      <p class="path-note">The button is further down the page, under Security, for about an hour after macOS stops the app.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div>
+      <div class="n">03</div>
+      <h3>Watch it start</h3>
+      <p>The first flakes fall on a bare desktop, pile up on the Dock and your windows, and after a while the snowmen arrive.</p>
+      <p>Click ❄︎ in the menu bar to change the scene or the amount of snow. To see the countdown before New Year’s Eve, click its picture there.</p>
+    </div>
+    <div class="shot panel"><img src="../media/panel-en.png" width="672" height="848" loading="lazy" alt="Chuxue’s menu: pictures of the nine scenes, with the Collection and the redeem field below."></div>
+  </div>
+</section>
+
+<section class="wrap" id="scenes">
+  <h2>Nine scenes, one year</h2>
+  <p class="sub">Leave “Follow the calendar” on and the desktop changes with the season. Lunar festivals move with the lunar calendar.</p>
+  <div class="scenes">
+    <div><img src="../media/scenes/snow.jpg" width="800" height="500" loading="lazy" alt=""><h3>First Snow</h3><div class="when">Winter · always free</div><p>Snowmen live on the Dock, build friends and start snowball fights.</p></div>
+    <div><img src="../media/scenes/countdown.jpg" width="800" height="500" loading="lazy" alt=""><h3>New Year’s Eve</h3><div class="when">Dec 31 and Jan 1 · free</div><p>Lights count down from ten and turn into the new year.</p></div>
+    <div><img src="../media/scenes/lunarNewYear.jpg" width="800" height="500" loading="lazy" alt=""><h3>Lunar New Year</h3><div class="when">From Feb 5, 2027 · free</div><p>Lanterns, firecrackers and two lions after the greens.</p></div>
+    <div><img src="../media/scenes/sakura.jpg" width="800" height="500" loading="lazy" alt=""><h3>Cherry Blossom</h3><div class="when">Mid-March to April</div><p>Petals heap on the window tops until a gust tears them loose.</p></div>
+    <div><img src="../media/scenes/rain.jpg" width="800" height="500" loading="lazy" alt=""><h3>Rainy Season</h3><div class="when">May to late July</div><p>Drops run down the glass, and the frogs call when a shower comes on.</p></div>
+    <div><img src="../media/scenes/fireworks.jpg" width="800" height="500" loading="lazy" alt=""><h3>Fireworks Festival</h3><div class="when">Late July and August</div><p>Hold ⌥ and press to launch your own. Hold longer for a bigger one.</p></div>
+    <div><img src="../media/scenes/qixi.jpg" width="800" height="500" loading="lazy" alt=""><h3>Qixi</h3><div class="when">Three days in August · free</div><p>Magpies build a bridge across the Milky Way.</p></div>
+    <div><img src="../media/scenes/midAutumn.jpg" width="800" height="500" loading="lazy" alt=""><h3>Mid-Autumn</h3><div class="when">Around the full moon · free</div><p>A full moon rises, with rabbits at work under it.</p></div>
+    <div><img src="../media/scenes/autumn.jpg" width="800" height="500" loading="lazy" alt=""><h3>Autumn Leaves</h3><div class="when">September to November</div><p>Squirrels dive into the leaves. The last week of October is Halloween.</p></div>
+  </div>
+</section>
+
+<section class="wrap" id="collection">
+  <h2>The Collection</h2>
+  <div class="buy">
+    <div class="price"><small>$</small>6.99</div>
+    <div class="what">
+      <p>First Snow is free for good. So is each festival on its own days.</p>
+      <p><b>The Collection opens all nine scenes on any day</b>, and every scene added later. One payment, no subscription, no account.</p>
+      <p>Click any scene in the menu to try it on your own desktop for a minute and a half.</p>
+
+      <div class="store" id="store" hidden><a class="btn" id="store-link" href="#">Buy the Collection</a></div>
+      <div class="soon" id="soon">Card payments open soon.</div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="faq">
+  <h2>FAQ</h2>
+  <div class="faq">
+    <div><h3>macOS still won’t open it</h3><p>Open Terminal, paste this line, press Return, then open Chuxue again:<br><code>xattr -dr com.apple.quarantine /Applications/Chuxue.app</code></p></div>
+    <div><h3>I can’t find ❄︎ in the menu bar</h3><p>A crowded menu bar hides icons behind the notch. Open Chuxue again from Applications or Spotlight and its menu appears.</p></div>
+    <div><h3>Does it get in the way of clicks?</h3><p>No. It takes the mouse only when the pointer is right over a snowman, or while you hold ⌥.</p></div>
+    <div><h3>What does it cost in CPU?</h3><p>About 14% of one core on two 4K displays. It drops to 30 fps on battery and stops drawing behind a full-screen app. ⌃⌥⌘S pauses it at any time.</p></div>
+    <div><h3>Privacy</h3><p>It never goes online and asks for no permissions. It reads where your windows are and how big, never their titles or contents.</p></div>
+    <div><h3>Is there sound?</h3><p>If you want it. Winter has a music box and the fireworks have their own sounds. Both are off until you turn them on in the menu.</p></div>
+    <div><h3>How do I remove it?</h3><p>Choose Quit in the menu, then drag Chuxue from Applications to the Trash.</p></div>
+    <div><h3>What does the name mean?</h3><p>初雪, chū xuě, is Chinese for the first snow of the winter.</p></div>
+  </div>
+</section>
+
+<footer class="wrap">
+  <span>Open source under the MIT licence. Wallpaper in the demo by Rubaitul Azad / Unsplash; moon and Milky Way from NASA.</span>
+  <span><a href="https://github.com/billpwchan/chuxue">GitHub</a> · <a href="../?lang=zh">中文</a></span>
+</footer>
+
+<script>
+// Checkout for card payments; empty until the store is open.
+const STORE = "";
+if (STORE) {
+  document.getElementById("store-link").href = STORE;
+  document.getElementById("store").hidden = false;
+  document.getElementById("soon").hidden = true;
+}
+if (/iPhone|iPod|Android|HarmonyOS|Mobile/i.test(navigator.userAgent)) document.body.classList.add("is-phone");
+document.getElementById("copy").addEventListener("click", e => {
+  navigator.clipboard?.writeText("https://chuxue.billpwchan.art/en/").then(() => { e.target.textContent = "Copied"; });
+});
+const film = document.getElementById("film");
+if (matchMedia("(prefers-reduced-motion: reduce)").matches) { film.removeAttribute("autoplay"); film.pause(); }
+</script>
+</body>
+</html>
