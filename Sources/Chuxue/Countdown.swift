@@ -11,6 +11,7 @@ final class Countdown {
     unowned let world: World
     var active = false
     private(set) var running = false
+    var struck: Bool { running && clock >= zeroAt }
     private var clock: Double = 0
     private var zeroAt: Double = 0
     private var endAt: Double = 0
@@ -23,11 +24,12 @@ final class Countdown {
     private var nextLaunch: Double = 0
     private var rehearseAt: Double = -1
     private var armed = false
-    private var lastMidnight: Date?
     private(set) var beat = 0
     private(set) var year = 2027
 
     static let count = 480
+    /// December 31 is the same night whatever calendar the Mac is set to.
+    private static var gregorian: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = .current; return c }
     /// Dots for each shape, in units of the digits' height, centred.
     private var shapes: [String: [V2]] = [:]
     private var spacing: Float = 0
@@ -148,6 +150,15 @@ final class Countdown {
         return (best.1, best.2)
     }
 
+    /// How much of a shell opening at `p` the windows would hide, 0…9.
+    private func covered(_ p: V2) -> Int {
+        let wins = world.gOcc.dropFirst(world.desk.dock == nil ? 0 : 1)
+        return (0..<9).filter { i in
+            let q = p + V2(Float(i % 3 - 1), Float(i / 3 - 1)) * 80
+            return wins.contains { q.x >= $0.x && q.x <= $0.x + $0.z && q.y >= $0.y && q.y <= $0.y + $0.w }
+        }.count
+    }
+
     // MARK: Running
 
     func start(lead: Double, year y: Int) {
@@ -202,14 +213,13 @@ final class Countdown {
         }
         if !running, rehearseAt > 0, clock >= rehearseAt {
             rehearseAt = -1
-            let cal = Calendar.current, now = Date()
+            let cal = Countdown.gregorian, now = Store.clock()
             let y = cal.component(.year, from: now) + (cal.component(.month, from: now) == 1 && cal.component(.day, from: now) <= 15 ? 0 : 1)
             start(lead: 12.5, year: y)
         }
         // The real thing
         if !running, let left = secondsToMidnight(), left <= 13.5, left > 1 {
-            let mid = Date().addingTimeInterval(left)
-            if lastMidnight != mid { lastMidnight = mid; start(lead: left, year: Calendar.current.component(.year, from: mid)) }
+            start(lead: left, year: Countdown.gregorian.component(.year, from: Store.clock().addingTimeInterval(left)))
         }
         guard running, let b = box else { return }
         let z = clock - zeroAt
@@ -223,14 +233,18 @@ final class Countdown {
         } else if !rained {
             show(String(year), pts: shape(String(year)))
         }
-        // Shells for the stroke of midnight, timed to open as the year appears
         // Shells timed to open just after the year appears, on either side of it and above
-        if !salvoFired && z > -0.8 {
+        if !salvoFired && z > -0.8, let s = world.desk.screens.first {
             salvoFired = true
             let fw = world.fireworks
             let w = (shape(String(year)).map { $0.x }.max() ?? 1.5) * b.h
             for (dx, dy, sh, sz) in [(-1.9, -0.5, Shell.kamuro, Float(0.8)), (1.9, -0.5, .kamuro, 0.8), (-1.2, -1.7, .kiku, 0.6), (1.2, -1.7, .henka, 0.6)] as [(Float, Float, Shell, Float)] {
-                fw.launch(sh, to: b.c + V2(dx * w, dy * b.h), size: sz, arriveIn: 1.7 + Double(rng.r(-0.08, 0.08)))
+                // Beside the year if that sky is clear, else past its twin on the other side, else under the year
+                let side: Float = dx < 0 ? -1 : 1
+                let spots = [V2(dx * w, dy * b.h), V2(-dx * 1.6 * w, dy * b.h), V2(side * 0.62 * w, (dy < -1 ? -1.6 : 1.9) * b.h)].map { b.c + $0 }
+                    .filter { $0.x > Float(s.minX) + 70 && $0.x < Float(s.maxX) - 70 }
+                guard let to = spots.min(by: { covered($0) < covered($1) }) else { continue }
+                fw.launch(sh, to: to, size: sz, arriveIn: 1.7 + Double(rng.r(-0.08, 0.08)))
             }
         }
         if !zeroFired && z >= 0 { zeroFired = true; beat += 1 }
@@ -250,8 +264,12 @@ final class Countdown {
                 let w = (shape(String(year)).map { $0.x }.max() ?? 1.5) * b.h + 90
                 let left = b.c.x - w - Float(s.minX), right = Float(s.maxX) - (b.c.x + w)
                 let goLeft = left > 60 && (right < 60 || rng.chance(0.5))
-                let x = goLeft ? Float(s.minX) + rng.r(0, left) : b.c.x + w + rng.r(0, max(right, 1))
-                fw.launch([.kiku, .botan, .henka, .crossette].randomElement(using: &rng)!, to: V2(x, Float(s.minY) + Float(s.height) * rng.r(0.12, 0.4)), size: rng.r(0.55, 0.8))
+                var to = V2(goLeft ? Float(s.minX) + rng.r(0, left) : b.c.x + w + rng.r(0, max(right, 1)), Float(s.minY) + Float(s.height) * rng.r(0.12, 0.4))
+                if max(left, right) <= 60 || covered(to) > 4 {
+                    let under = V2(clampf(b.c.x + w * rng.r(-0.9, 0.9), Float(s.minX) + 70, Float(s.maxX) - 70), b.c.y + b.h * rng.r(1.7, 2.4))
+                    if max(left, right) <= 60 || covered(under) < covered(to) { to = under }
+                }
+                fw.launch([.kiku, .botan, .henka, .crossette].randomElement(using: &rng)!, to: to, size: rng.r(0.55, 0.8))
                 nextLaunch = clock + Double(rng.r(0.6, 1.2))
             } else {
                 fw.launchRandom(size: rng.r(0.6, 1.0), quick: rng.chance(0.4))
@@ -270,7 +288,7 @@ final class Countdown {
     }
 
     private func secondsToMidnight() -> Double? {
-        let now = Date(), cal = Calendar.current
+        let now = Store.clock(), cal = Countdown.gregorian
         guard cal.component(.month, from: now) == 12, cal.component(.day, from: now) == 31,
               let next = cal.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0, second: 0), matchingPolicy: .nextTime) else { return nil }
         let left = next.timeIntervalSince(now)
@@ -282,13 +300,16 @@ final class Countdown {
     func emit(sky: inout [SpriteGPU], front: inout [SpriteGPU], labels: inout [LabelDraw], fade: Float) {
         guard running, let b = box else { return }
         let z = Float(clock - zeroAt)
-        let yearGlow = z >= 0 ? 1 + 0.8 * exp(-z * 1.2) : 1
-        let r = b.h / 136
+        // Every second lands with a flash that settles before the next; midnight lands hardest and stays gold.
+        let since = z >= 0 ? z : z > -10 ? z - floor(z) : 1
+        let hit: Float = z >= 0 ? 1.5 * exp(-since * 1.1) : 0.9 * exp(-since * 4.5)
+        let warm = z >= 0 ? V4(1, 0.76, 0.36, 1) : V4(1, 0.9, 0.74, 1)
+        let heart = z >= 0 ? V4(1, 0.95, 0.8, 1) : V4(1, 1, 1, 1)
+        let r = b.h / 136 * (z >= 0 ? 1.12 : 1), base: Float = z >= 0 ? 0.66 : 0.5
         for d in drones where d.on > 0.01 {
             let tw = 0.85 + 0.15 * sin(Float(clock) * 3.1 + d.tw)
-            let warm = z >= 0 ? V4(1, 0.78, 0.42, 1) : V4(1, 0.93, 0.82, 1)
-            let halo = sprite(.glow, d.p, r: 6 * r, a: 0.32 * d.on * tw * yearGlow * fade, w: 1, c: warm)
-            let core = sprite(.glow, d.p, r: 1.9 * r, a: 0.95 * d.on * tw * fade, w: 1, c: V4(1, 1, 1, 1))
+            let halo = sprite(.glow, d.p, r: (8.5 + 3 * hit) * r, a: min(base + 0.3 * hit, 1) * d.on * tw * fade, w: 1, c: warm)
+            let core = sprite(.glow, d.p, r: (3.1 + 0.7 * hit) * r, a: d.on * tw * fade, w: 1, c: heart)
             if inFront { front.append(halo); front.append(core) } else { sky.append(halo); sky.append(core) }
         }
     }

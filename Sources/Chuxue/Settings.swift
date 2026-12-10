@@ -52,7 +52,7 @@ final class Settings: ObservableObject {
     }
 
     var chosenScene: SceneID {
-        sceneMode == "auto" ? SceneID.forDate(Date()) : (SceneID(rawValue: sceneMode) ?? .snow)
+        sceneMode == "auto" ? SceneID.forDate(Store.clock()) : (SceneID(rawValue: sceneMode) ?? .snow)
     }
 
     var launchAtLogin: Bool {

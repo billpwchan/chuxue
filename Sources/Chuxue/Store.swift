@@ -40,7 +40,7 @@ final class Store: ObservableObject {
 
     static var price: String { inChina ? "¥1.99" : L("US$6.99", "US$6.99", "$6.99") }
 
-    func isOpen(_ id: SceneID, on date: Date = Date()) -> Bool { owned || id.isFree(on: date) }
+    func isOpen(_ id: SceneID, on date: Date = Store.clock()) -> Bool { owned || id.isFree(on: date) }
 
     func isTrying(_ id: SceneID) -> Bool { trial.map { $0.scene == id && $0.until > Store.clock() } ?? false }
 
