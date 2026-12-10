@@ -12,11 +12,12 @@
 
 <p align="center">
   <b>On December 31, leave your Mac on until midnight.</b><br>
-  Your desktop counts down to 2027 and the fireworks go up. Free for everyone.
+  Your desktop counts down to 2027 and the fireworks go up. Free for everyone.<br>
+  If your Mac was asleep, it plays once when you open it on January 1.
 </p>
 
 <p align="center">
-  <a href="https://chuxue.billpwchan.art/en/"><b>Download</b></a>
+  <a href="https://chuxue.billpwchan.art/en/?ref=github"><b>Download</b></a>
   &nbsp;·&nbsp; <code>brew install --cask billpwchan/tap/chuxue</code>
   &nbsp;·&nbsp; macOS 14+ · Apple silicon and Intel
 </p>
