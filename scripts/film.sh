@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Films the README media offscreen: the real app on a staged desktop, stepped at exactly 60 fps.
-#   ./scripts/film.sh [out-dir]  ->  hero.webp, fling.webp, shaku.webp, scenes/<scene>.jpg, social.png
+#   ./scripts/film.sh [out-dir]  ->  hero.webp, midnight.webp, fling.webp, shaku.webp, scenes/<scene>.jpg, social.png
 # Each scene is filmed once into <out-dir>/<name>/film.mp4 (2560×1600); delete one to film it again.
 # Every scene is the app's own output, uncut; the hero only cuts from one scene to the next.
 # Needs ffmpeg, imagemagick and img2webp (brew install ffmpeg imagemagick webp).
@@ -37,7 +37,7 @@ shoot() {
     "$BIN" -sceneMode $scene -snowing YES -amount 0.45 -wind 0.12 -windowSnow YES -snowmen YES -lights YES -music NO -sound NO
 }
 shoot snow snow 10 CHUXUE_FILM_IDLE=1 CHUXUE_FILM_WARM=45
-shoot countdown countdown 24
+shoot countdown countdown 30 CHUXUE_FILM_NOTES=380,384
 shoot lunarNewYear lunarNewYear 24 CHUXUE_LANTERN=1
 shoot sakura sakura 18
 shoot rain rain 38
@@ -59,13 +59,13 @@ frames() {
   ffmpeg -v error -y -ss $start -t $len -i "$OUT/$name/film.mp4" \
     -vf "${crop:+crop=$crop,}fps=25,scale=${6:-1120}:-1:flags=lanczos" "$dir/%04d.png"
 }
-webp() { (cd "$1" && img2webp -loop 0 -lossy -q ${3:-62} -m 6 -d 40 *.png -o "${OUT:A}/$2") }
+webp() { (cd "$1" && img2webp -loop 0 -lossy -q ${3:-62} -m ${4:-6} -d 40 *.png -o "${OUT:A}/$2") }
 
 # The hero: one desktop through the year, each scene at its own moment, cut straight to the next.
 # Straight cuts, not crossfades, and no moment while a scene's night is still falling: lossy WebP
 # skips per-frame changes below a few levels, so a slow fade leaves stale blocks behind.
 #        name:start:seconds
-segs=(snow:3:2.6 countdown:18.4:3.4 lunarNewYear:18.5:2.6 sakura:12.8:2.6 fireworks:31.6:2.6 qixi:46.6:2.6 midAutumn:6:2.6)
+segs=(countdown:14.7:5.2 snow:3:2.6 lunarNewYear:18.5:2.6 sakura:12.8:2.6 fireworks:31.6:2.6 qixi:46.6:2.6 midAutumn:6:2.6)
 ins=() graph="" cat=""
 for i in {1..$#segs}; do
   IFS=: read -r name start len <<< "${segs[$i]}"
@@ -76,8 +76,10 @@ for i in {1..$#segs}; do
 done
 FR=$(mktemp -d)
 ffmpeg -v error -y "${ins[@]}" -filter_complex "${graph}${cat}concat=n=$#segs:v=1:a=0[o]" -map "[o]" "$FR/%04d.png"
-webp "$FR" hero.webp
+webp "$FR" hero.webp 50 4
 rm -rf "$FR"
+# Midnight on its own, for posts.
+FR=$(mktemp -d); frames "$FR" countdown 14.1 8 "" 900; webp "$FR" midnight.webp 50 4; rm -rf "$FR"
 
 # What the hand does: a snowman set on a window and shaken off (free); a 尺玉 charged and let go (the Collection).
 FR=$(mktemp -d); frames "$FR" snow-play 2.6 6.4 1856:1160:490:440 640; webp "$FR" fling.webp 70; rm -rf "$FR"
@@ -87,7 +89,7 @@ FR=$(mktemp -d); frames "$FR" fireworks-play 14.2 8 "" 640; webp "$FR" shaku.web
 # with no line of window text cut through.
 #        name:time:width:x:y
 cards=(snow:6:1856:490:440 sakura:14:1856:490:440 rain:36:1840:490:450 fireworks:33.4:1600:960:0 autumn:14:2000:490:350
-       countdown:21.2:1600:960:0 lunarNewYear:20:2560:0:0 qixi:48.6:1600:960:0 midAutumn:38:2192:368:230)
+       countdown:18:2560:0:0 lunarNewYear:20:2560:0:0 qixi:48.6:1600:960:0 midAutumn:38:2192:368:230)
 mkdir -p "$OUT/scenes"
 for c in $cards; do
   IFS=: read -r name t w x y <<< "$c"

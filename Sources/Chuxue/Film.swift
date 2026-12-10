@@ -18,7 +18,9 @@ enum Film {
         guard let r = Renderer() else { fail("no Metal") }
         rng = RNG(seed: UInt64(ProcessInfo.processInfo.environment["CHUXUE_FILM_SEED"] ?? "7") ?? 7)
         // CHUXUE_FILM_TRIAL (with CHUXUE_OWNED=0): the scene plays as a free user's trial, on the film's clock.
-        let filmStart = Date()
+        // CHUXUE_FILM_CLOCK=<ISO local time>: what the Mac's clock says as filming starts, to rehearse a real New Year's Eve in auto.
+        let iso = DateFormatter(); iso.locale = Locale(identifier: "en_US_POSIX"); iso.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        let filmStart = ProcessInfo.processInfo.environment["CHUXUE_FILM_CLOCK"].flatMap(iso.date) ?? Date()
         Store.clock = { filmStart.addingTimeInterval(elapsed) }
         if ProcessInfo.processInfo.environment["CHUXUE_FILM_TRIAL"] != nil, let id = SceneID(rawValue: Settings.shared.sceneMode) {
             Store.shared.startTrial(id)
@@ -67,7 +69,7 @@ enum Film {
         NSGraphicsContext.current = ns
 
         let dockImg = renderDock(apps: apps, running: running, platter: platter, tile: tile, pitch: pitch, sep: sep, wallpaper: wallpaper)
-        let menuImg = renderMenuBar(height: menuBar)
+        var menuImg = renderMenuBar(height: menuBar), struck = false
 
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: pw, height: ph, mipmapped: false)
         desc.usage = [.renderTarget, .shaderRead]
@@ -95,6 +97,7 @@ enum Film {
             t += 1 / fps
             elapsed += 1 / fps
             world.advance(to: t)
+            if !struck, world.countdown.struck { struck = true; menuImg = renderMenuBar(height: menuBar, struck: true) }
             coach?.tick(now: t)
         }
 
@@ -462,7 +465,7 @@ enum Film {
         }
     }
 
-    private static func renderMenuBar(height: CGFloat) -> NSImage {
+    private static func renderMenuBar(height: CGFloat, struck: Bool = false) -> NSImage {
         NSImage(size: NSSize(width: W, height: height), flipped: true) { _ in
             let shadow = NSShadow()
             shadow.shadowColor = NSColor(white: 0, alpha: 0.35); shadow.shadowBlurRadius = 3; shadow.shadowOffset = NSSize(width: 0, height: -0.5)
@@ -485,7 +488,7 @@ enum Film {
             for item in zh ? ["文件", "编辑", "格式", "显示", "窗口", "帮助"] : ["File", "Edit", "Format", "View", "Window", "Help"] { x += text(item, x) + 20 }
 
             var r = W - 16
-            let stamp = Film.stamp(for: Settings.shared.targetScene)
+            let stamp = Film.stamp(for: Settings.shared.targetScene, struck: struck)
             let clock = NSAttributedString(string: stamp, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)])
             r -= clock.size().width; _ = text(stamp, r)
             r -= 34; _ = symbol("switch.2", r)
@@ -515,7 +518,7 @@ enum Film {
     }
 
     /// The menu bar clock for a scene: an evening on which the calendar would pick it.
-    static func stamp(for scene: SceneID) -> String {
+    static func stamp(for scene: SceneID, struck: Bool = false) -> String {
         var g = Calendar(identifier: .gregorian); g.timeZone = .current
         func day(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ mi: Int) -> Date { g.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: mi))! }
         func lunar(_ lm: Int, _ ld: Int, _ h: Int, _ mi: Int) -> Date {
@@ -531,7 +534,7 @@ enum Film {
         let date: Date
         switch scene {
         case .snow: date = day(2026, 12, 24, 21, 41)
-        case .countdown: date = day(2026, 12, 31, 23, 59)
+        case .countdown: date = struck ? day(2027, 1, 1, 0, 0) : day(2026, 12, 31, 23, 59)
         case .lunarNewYear: date = lunar(1, 1, 20, 8)
         case .sakura: date = day(2027, 4, 3, 14, 20)
         case .rain: date = day(2027, 6, 18, 16, 5)
