@@ -24,6 +24,7 @@ final class Countdown {
     private var nextLaunch: Double = 0
     private var rehearseAt: Double = -1
     private var armed = false
+    private var lookAt: Double = 0
     private(set) var beat = 0
     private(set) var year = 2027
 
@@ -118,6 +119,20 @@ final class Countdown {
             let ph: Float = i % 2 == 0 ? 0 : .pi
             return V2(u * 3.2, sin(u * 10 + ph) * 0.1)
         }
+    }
+
+    // MARK: The night itself
+
+    /// New Year's Eve from half past eleven until the first fireworks are over: the display has to stay on for it.
+    static func isVigil(_ now: Date = Store.clock()) -> Bool {
+        let c = gregorian.dateComponents([.month, .day, .hour, .minute], from: now.addingTimeInterval(30 * 60))
+        return c.month == 1 && c.day == 1 && c.hour == 0 && (c.minute ?? 60) < 32
+    }
+
+    /// The year that began today, on January 1 only. The minute's grace covers a clock running a hair behind.
+    private static func yearBegun(grace: TimeInterval = 0) -> Int? {
+        let c = gregorian.dateComponents([.year, .month, .day], from: Store.clock().addingTimeInterval(grace))
+        return c.month == 1 && c.day == 1 ? c.year : nil
     }
 
     // MARK: Placement
@@ -217,6 +232,11 @@ final class Countdown {
             let y = cal.component(.year, from: now) + (cal.component(.month, from: now) == 1 && cal.component(.day, from: now) <= 15 ? 0 : 1)
             start(lead: 12.5, year: y)
         }
+        // Midnight was missed (the Mac asleep or locked, or behind a full-screen app): it plays once when the desktop is next seen that day
+        if !running, rehearseAt < 0, clock >= lookAt {
+            lookAt = clock + 1
+            if let y = Countdown.yearBegun(), UserDefaults.standard.integer(forKey: "countdownSeen") != y, (world.firstSnowAge ?? 99) > 32 { rehearseAt = clock + 4 }
+        }
         // The real thing
         if !running, let left = secondsToMidnight(), left <= 13.5, left > 1 {
             start(lead: left, year: Countdown.gregorian.component(.year, from: Store.clock().addingTimeInterval(left)))
@@ -247,7 +267,10 @@ final class Countdown {
                 fw.launch(sh, to: to, size: sz, arriveIn: 1.7 + Double(rng.r(-0.08, 0.08)))
             }
         }
-        if !zeroFired && z >= 0 { zeroFired = true; beat += 1 }
+        if !zeroFired && z >= 0 {
+            zeroFired = true; beat += 1
+            if let y = Countdown.yearBegun(grace: 60) { UserDefaults.standard.set(y, forKey: "countdownSeen") }
+        }
         if z > 5 && !rained {
             rained = true
             world.fireworks.goldRain(drones.filter { $0.on > 0.5 }.map { $0.p })

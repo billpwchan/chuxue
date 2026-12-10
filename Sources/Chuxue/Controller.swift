@@ -12,6 +12,7 @@ final class Controller {
     private var lastMouseCheck: Double = 0
     private var visible = false
     private var screensAwake = true
+    private var vigil: NSObjectProtocol?
 
     init?(renderer: Renderer?) {
         guard let renderer else { return nil }
@@ -36,6 +37,23 @@ final class Controller {
         watchPowerSource()
         applyFrameRate()
         applyVisibility()
+        let t = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.keepVigil() }
+        t.tolerance = 10
+        RunLoop.main.add(t, forMode: .common)
+        keepVigil()
+    }
+
+    /// An idle Mac would turn its display off before midnight, so for the last half hour of the year it stays on,
+    /// as long as the countdown is what the desktop is showing.
+    private func keepVigil() {
+        let on = Countdown.isVigil() && Settings.shared.snowing && Settings.shared.targetScene == .countdown
+            && overlays.contains { !$0.view.isPaused }
+        if on, vigil == nil {
+            vigil = ProcessInfo.processInfo.beginActivity(options: [.idleDisplaySleepDisabled, .idleSystemSleepDisabled], reason: "New Year's Eve countdown")
+        } else if !on, let v = vigil {
+            ProcessInfo.processInfo.endActivity(v)
+            vigil = nil
+        }
     }
 
     private func buildOverlays() {
