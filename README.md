@@ -5,19 +5,24 @@
 <h1 align="center">Chuxue 初雪</h1>
 
 <p align="center">
-  A year of seasons and festivals on your Mac.<br>
-  Snow settles on the Dock and your windows, cherry blossom drifts in spring, fireworks go up in summer,<br>
-  and each festival of the East Asian calendar arrives on its own day, with someone living on your Dock.
+  It snows on your Mac, and snowmen move in.<br>
+  Cherry blossom drifts in spring, fireworks go up in summer,<br>
+  and each festival of the East Asian calendar arrives on its own day.
 </p>
 
 <p align="center">
-  <a href="https://github.com/billpwchan/chuxue/releases/latest"><b>Download</b></a>
+  <b>On December 31, leave your Mac on until midnight.</b><br>
+  Your desktop counts down to 2027 and the fireworks go up. Free for everyone.
+</p>
+
+<p align="center">
+  <a href="https://chuxue.billpwchan.art/en/"><b>Download</b></a>
   &nbsp;·&nbsp; <code>brew install --cask billpwchan/tap/chuxue</code>
   &nbsp;·&nbsp; macOS 14+ · Apple silicon and Intel
 </p>
 
 <p align="center">
-  <img src="docs/media/hero.webp" width="880" alt="One Mac desktop through the year: snow settling on the Dock and the windows with snowmen on the Dock, the countdown to 2027 lighting up, lanterns and lions for the Lunar New Year, a gust of cherry blossom, a fireworks festival over the windows, two stars meeting on the magpie bridge, and the Mid-Autumn moon rising.">
+  <img src="docs/media/hero.webp" width="880" alt="One Mac desktop through the year: lights count down over the windows and become 2027 as fireworks open, snow settles on the Dock and the windows with snowmen on the Dock, then lanterns and lions for the Lunar New Year, a gust of cherry blossom, a fireworks festival over the windows, two stars meeting on the magpie bridge, and the Mid-Autumn moon rising.">
 </p>
 
 <p align="center"><a href="README.zh-CN.md">中文说明</a></p>
