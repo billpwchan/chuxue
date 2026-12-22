@@ -51,6 +51,20 @@ final class Settings: ObservableObject {
         return store.isOpen(want) ? want : .snow
     }
 
+    /// A card in the panel picks its scene and starts it; today's card goes back to following the calendar, so a
+    /// look at New Year's Eve and back to the snow doesn't leave the desktop snowing through midnight.
+    /// A scene outside the Collection one owns plays for a while instead, on the real desktop.
+    func pick(_ id: SceneID) {
+        let store = Store.shared, today = SceneID.forDate(Store.clock())
+        if !snowing { snowing = true }
+        if store.isOpen(id) {
+            store.endTrial()
+            sceneMode = id == today ? "auto" : id.rawValue
+        } else if !store.isTrying(id) {
+            store.startTrial(id)
+        }
+    }
+
     var chosenScene: SceneID {
         sceneMode == "auto" ? SceneID.forDate(Store.clock()) : (SceneID(rawValue: sceneMode) ?? .snow)
     }

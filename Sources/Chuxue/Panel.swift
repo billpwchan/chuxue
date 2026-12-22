@@ -89,7 +89,7 @@ struct PanelView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 10) {
                 ForEach(SceneID.allCases) { id in
                     SceneCard(id: id, selected: id == scene, today: id == today, hover: hover.card == id,
-                              locked: !store.isOpen(id), trialEnds: store.isTrying(id) ? store.trial?.until : nil) { pick(id) }
+                              locked: !store.isOpen(id), trialEnds: store.isTrying(id) ? store.trial?.until : nil) { s.pick(id) }
                         .onHover { inside in
                             if inside { hover.card = id } else if hover.card == id { hover.card = nil }
                         }
@@ -162,18 +162,6 @@ struct PanelView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(.top, 14)
-    }
-
-    /// A card picks its scene and starts it; today's card while following the calendar changes nothing.
-    /// A scene outside the Collection one owns plays for a while instead, on the real desktop.
-    private func pick(_ id: SceneID) {
-        if !s.snowing { s.snowing = true }
-        if store.isOpen(id) {
-            store.endTrial()
-            if !(following && id == today) { s.sceneMode = id.rawValue }
-        } else if !store.isTrying(id) {
-            store.startTrial(id)
-        }
     }
 }
 

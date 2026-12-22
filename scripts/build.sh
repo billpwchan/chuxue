@@ -5,7 +5,7 @@
 #   ./scripts/build.sh --release  universal build, ad-hoc signed, packed as build/Chuxue-<version>.dmg
 set -euo pipefail
 cd "${0:A:h}/.."
-VERSION=2.1.2
+VERSION=2.1.3
 MODE=${1:-}
 
 ARCHS=()

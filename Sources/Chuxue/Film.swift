@@ -102,6 +102,17 @@ enum Film {
         }
 
         if ProcessInfo.processInfo.environment["CHUXUE_FIRST_SNOW"] != nil { world.beginFirstSnow() }
+        // CHUXUE_FILM_PICKS=<ISO local time>,<scene>,<scene>…: these cards clicked in the panel then, 20 s apart, before the film's day.
+        if let picks = ProcessInfo.processInfo.environment["CHUXUE_FILM_PICKS"]?.split(separator: ",").map(String.init), let day = picks.first.flatMap(iso.date) {
+            Store.clock = { day.addingTimeInterval(elapsed) }
+            for id in picks.dropFirst().compactMap(SceneID.init) {
+                Settings.shared.pick(id)
+                for _ in 0..<Int(20 * fps) { step() }
+                print("picked \(id.rawValue) → sceneMode \(Settings.shared.sceneMode), showing \(world.scene.rawValue)")
+            }
+            elapsed = 0
+            Store.clock = { filmStart.addingTimeInterval(elapsed) }
+        }
         // Warm up: let the piles settle and the cast arrive.
         let warm = Double(ProcessInfo.processInfo.environment["CHUXUE_FILM_WARM"] ?? "45") ?? 45
         for _ in 0..<Int(warm * fps) { step() }
