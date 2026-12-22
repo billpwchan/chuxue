@@ -1,36 +1,32 @@
 <p align="center">
-  <img src="docs/media/icon.png" width="112" alt="">
+  <a href="https://chuxue.billpwchan.art/en/?ref=github"><img src="docs/media/midnight.webp" width="900" alt="A Mac desktop at midnight on December 31: lights over the windows count 2, 1, then turn into 2027 in gold as fireworks open on both sides of it. Snowmen on the Dock throw up their arms."></a>
 </p>
 
 <h1 align="center">Chuxue 初雪</h1>
 
 <p align="center">
-  It snows on your Mac, and snowmen move in.<br>
-  Cherry blossom drifts in spring, fireworks go up in summer,<br>
-  and each festival of the East Asian calendar arrives on its own day.
+  <b>At midnight on December 31, your Mac counts down to 2027<br>and fireworks open between your windows.</b><br>
+  Until then it snows on the Dock, and snowmen move in.
 </p>
 
 <p align="center">
-  <b>On December 31, leave your Mac on until midnight.</b><br>
-  Your desktop counts down to 2027 and the fireworks go up. Free for everyone.<br>
-  If your Mac was asleep, it plays once when you open it on January 1.
-</p>
-
-<p align="center">
-  <a href="https://chuxue.billpwchan.art/en/?ref=github"><b>Download</b></a>
+  <a href="https://chuxue.billpwchan.art/en/?ref=github"><b>Download, free</b></a>
   &nbsp;·&nbsp; <code>brew install --cask billpwchan/tap/chuxue</code>
   &nbsp;·&nbsp; macOS 14+ · Apple silicon and Intel
 </p>
 
 <p align="center">
-  <img src="docs/media/hero.webp" width="880" alt="One Mac desktop through the year: lights count down over the windows and become 2027 as fireworks open, snow settles on the Dock and the windows with snowmen on the Dock, then lanterns and lions for the Lunar New Year, a gust of cherry blossom, a fireworks festival over the windows, two stars meeting on the magpie bridge, and the Mid-Autumn moon rising.">
+  Leave the Mac on with the screen lit; it plays by itself. Asleep at midnight? It plays once when you open it on January 1.<br>
+  <a href="README.zh-CN.md">中文说明</a>
 </p>
-
-<p align="center"><a href="README.zh-CN.md">中文说明</a></p>
 
 ## Nine scenes, one year
 
 Leave **Follow the calendar** on and the desktop changes by itself. Or pick any scene from the ❄︎ menu.
+
+<p align="center">
+  <img src="docs/media/hero.webp" width="880" alt="One Mac desktop through the year: lights count down over the windows and become 2027 as fireworks open, snow settles on the Dock and the windows with snowmen on the Dock, then lanterns and lions for the Lunar New Year, a gust of cherry blossom, a fireworks festival over the windows, two stars meeting on the magpie bridge, and the Mid-Autumn moon rising.">
+</p>
 
 <table>
   <tr>
@@ -96,7 +92,7 @@ brew install --cask billpwchan/tap/chuxue
 
 **Download.** Get the `.dmg` from [Releases](https://github.com/billpwchan/chuxue/releases/latest) and drag Chuxue to Applications.
 The app is open source and ad-hoc signed but not notarised, so the first time you open it macOS will refuse.
-Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. Or, in Terminal:
+Click **Done** (not Move to Trash), open **System Settings → Privacy & Security**, scroll down to Security and click **Open Anyway**, then confirm with your password. Or, in Terminal:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Chuxue.app

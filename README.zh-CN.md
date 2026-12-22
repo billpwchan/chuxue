@@ -1,36 +1,32 @@
 <p align="center">
-  <img src="docs/media/icon.png" width="112" alt="">
+  <a href="https://chuxue.billpwchan.art/?ref=github"><img src="docs/media/midnight.webp" width="900" alt="12 月 31 日零点的 Mac 桌面：光点在窗口上方数到 2、1，变成金色的 2027，两边的烟花同时打开，Dock 上的雪人举起手来。"></a>
 </p>
 
 <h1 align="center">初雪 Chuxue</h1>
 
 <p align="center">
-  把一年的节令搬到你的 Mac 桌面上。<br>
-  冬天雪积在 Dock 和窗口上，雪人住进来；春天落樱花，夏天放烟花，<br>
-  东亚的节日到了那一天自己会来。
+  <b>12 月 31 日零点，你的 Mac 会自己倒数到 2027，<br>烟花在窗口之间打开。</b><br>
+  在那之前，雪落在 Dock 上，雪人住进来。
 </p>
 
 <p align="center">
-  <b>12 月 31 日，零点前别关 Mac。</b><br>
-  桌面会自己倒数，变成 2027，烟花接着升起来。错过了，1 月 1 日打开 Mac 会补放一遍。<br>
-  12 月 31 日和 1 月 1 日对所有人免费。
-</p>
-
-<p align="center">
-  <a href="https://chuxue.billpwchan.art/?ref=github"><b>下载</b></a>
+  <a href="https://chuxue.billpwchan.art/?ref=github"><b>免费下载</b></a>
   &nbsp;·&nbsp; <code>brew install --cask billpwchan/tap/chuxue</code>
   &nbsp;·&nbsp; macOS 14+ · Apple 芯片和 Intel
 </p>
 
 <p align="center">
-  <img src="docs/media/hero.webp" width="880" alt="同一张 Mac 桌面的一年：光点在窗口之间倒数，变成 2027，烟花升起；雪积在 Dock 和窗口上，雪人住了进来；新春的灯笼和醒狮；一阵风卷起樱花；窗口上空的花火大会；银河上喜鹊搭桥，双星相会；中秋的月亮升起来。">
+  零点前别关 Mac，屏幕亮着就行。错过了，1 月 1 日打开 Mac 会补放一遍。<br>
+  <a href="README.md">English</a>
 </p>
-
-<p align="center"><a href="README.md">English</a></p>
 
 ## 九个场景，一整年
 
 打开「跟随日历」，桌面会自己换季。也可以在菜单栏的 ❄︎ 里随时挑一个。
+
+<p align="center">
+  <img src="docs/media/hero.webp" width="880" alt="同一张 Mac 桌面的一年：光点在窗口之间倒数，变成 2027，烟花升起；雪积在 Dock 和窗口上，雪人住了进来；新春的灯笼和醒狮；一阵风卷起樱花；窗口上空的花火大会；银河上喜鹊搭桥，双星相会；中秋的月亮升起来。">
+</p>
 
 <table>
   <tr>
@@ -96,7 +92,7 @@ brew install --cask billpwchan/tap/chuxue
 
 **下载**：从 [chuxue.billpwchan.art](https://chuxue.billpwchan.art)（国内更快）或 [Releases](https://github.com/billpwchan/chuxue/releases/latest) 下载 `.dmg`，把初雪拖进「应用程序」。
 初雪是开源软件，用的是临时签名，没有经过苹果公证，所以第一次打开时 macOS 会拦下来。
-打开**系统设置 → 隐私与安全性**，往下翻，点**仍要打开**。也可以在终端里运行：
+弹窗里点**完成**（别点「移到废纸篓」），打开**系统设置 → 隐私与安全性**，往下翻到「安全性」，点**仍要打开**，再确认一次并输入开机密码。也可以在终端里运行：
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Chuxue.app
